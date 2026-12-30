@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tính Gạch, Quy Đổi Thùng & Báo Giá Lời Lãi</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- HEADER -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon">G</div>
+        <div>
+          <h1>Tính Gạch, Số Thùng &amp; Lời Lãi</h1>
+          <p>Quy đổi m² ↔ Thùng/Viên · Báo giá vật tư · Quản lý lãi gộp</p>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div class="mode-switch" role="group" aria-label="Chế độ hiển thị">
+          <button id="btnModeInternal" class="mode-btn active" type="button" title="Hiển thị đầy đủ giá nhập và lãi gộp">
+            🔒 Nội bộ (Hiện lời/lãi)
+          </button>
+          <button id="btnModeCustomer" class="mode-btn" type="button" title="Ẩn toàn bộ giá nhập và lãi để đưa khách xem">
+            🧾 Chế độ Khách hàng
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- NAVIGATION TABS -->
+  <nav class="nav-bar">
+    <div class="nav-inner">
+      <button class="nav-tab active" data-tab="order" type="button">
+        📦 Lập đơn &amp; Tính lời lãi <span id="navOrderCount" class="badge-count">0</span>
+      </button>
+      <button class="nav-tab" data-tab="converter" type="button">
+        📐 Quy đổi nhanh m² ↔ Thùng
+      </button>
+      <button class="nav-tab" data-tab="catalog" type="button">
+        🏷️ Bảng giá &amp; Danh mục <span id="navCatalogCount" class="badge-count">0</span>
+      </button>
+      <button class="nav-tab" data-tab="history" type="button">
+        🗂️ Đơn đã lưu <span id="navHistoryCount" class="badge-count">0</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- MAIN CONTENT -->
+  <main class="container">
+    <!-- Banner khi bật Chế độ Khách hàng -->
+    <div class="customer-mode-banner">
+      <span>🧾 <strong>Đang ở Chế độ Khách hàng:</strong> Toàn bộ đơn giá nhập, tiền vốn và lãi gộp đã được ẩn an toàn để bạn cho khách xem trực tiếp hoặc chụp màn hình.</span>
+      <button id="btnBackInternal" class="btn btn-sm" type="button">Mở lại Chế độ Nội bộ</button>
+    </div>
+
+    <!-- =================================================================
+         TAB 1: LẬP ĐƠN & TÍNH LỜI LÃI
+         ================================================================= -->
+    <section id="tab-order" class="tab-panel active">
+      <!-- Header riêng cho bản in -->
+      <div class="print-only-header">
+        <h2 id="printTitle">BẢNG BÁO GIÁ &amp; TỔNG HỢP VẬT TƯ</h2>
+        <div class="print-only-meta">
+          <span><strong>Khách hàng:</strong> <span id="printCustomer">—</span></span>
+          <span><strong>Địa chỉ / SĐT:</strong> <span id="printAddress">—</span></span>
+          <span><strong>Ngày lập:</strong> <span id="printDate">—</span></span>
+        </div>
+        <div id="printNoteWrap" style="margin-top:4px;font-size:11.5px;color:#475569;"></div>
+      </div>
+
+      <!-- KPI STRIP -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Tổng số thùng gạch</div>
+          <div id="kpiBoxes" class="kpi-value mono">0 thùng</div>
+          <div id="kpiM2" class="kpi-sub">Tổng diện tích gạch: 0 m²</div>
+        </div>
+        <div class="kpi-card accent">
+          <div class="kpi-label">Tổng tiền bán (Khách trả)</div>
+          <div id="kpiSell" class="kpi-value mono">0 đ</div>
+          <div id="kpiSellSub" class="kpi-sub">Chưa có chiết khấu</div>
+        </div>
+        <div class="kpi-card cost internal-only">
+          <div class="kpi-label">Tổng tiền nhập (Giá vốn)</div>
+          <div id="kpiCost" class="kpi-value mono">0 đ</div>
+          <div id="kpiCostSub" class="kpi-sub">Chi phí vốn hàng hóa</div>
+        </div>
+        <div id="kpiProfitCard" class="kpi-card profit internal-only">
+          <div class="kpi-label">Lãi gộp / Lãi ròng dự kiến</div>
+          <div id="kpiProfit" class="kpi-value mono">0 đ</div>
+          <div id="kpiProfitSub" class="kpi-sub">Tỷ suất lợi nhuận: 0,0%</div>
+        </div>
+      </div>
+
+      <!-- THÔNG TIN KHÁCH HÀNG & NẠP ĐƠN MẪU -->
+      <div class="card no-print">
+        <div class="card-header">
+          <h2 class="card-title">👤 Thông tin đơn hàng</h2>
+          <div class="btn-group">
+            <button id="btnLoadVinhHien" class="btn btn-sm" type="button" title="Nạp đúng dữ liệu file BẢNG GIÁ VINH HIỀN.xlsx">
+              📄 Tải mẫu Vinh Hiền
+            </button>
+            <button id="btnLoadTrangTinh1" class="btn btn-sm" type="button" title="Nạp đúng dữ liệu sheet Trang tính 1">
+              📄 Tải mẫu Trang tính 1
+            </button>
+            <button id="btnClearOrder" class="btn btn-sm btn-danger-ghost" type="button">
+              🗑️ Tạo đơn mới
+            </button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="form-grid">
+            <div class="field">
+              <label for="orderCustomerName">Tên khách hàng</label>
+              <input id="orderCustomerName" class="input" type="text" placeholder="VD: A Nguyễn / A Vũ" />
+            </div>
+            <div class="field">
+              <label for="orderCustomerAddress">Địa chỉ / SĐT</label>
+              <input id="orderCustomerAddress" class="input" type="text" placeholder="VD: Vinh Hiền, Phú Lộc" />
+            </div>
+            <div class="field">
+              <label for="orderDate">Ngày báo giá</label>
+              <input id="orderDate" class="input" type="date" />
+            </div>
+            <div class="field">
+              <label for="orderNote">Ghi chú đơn hàng</label>
+              <input id="orderNote" class="input" type="text" placeholder="VD: Giao đợt 1, đã bao gồm bốc xếp..." />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- FORM THÊM NHANH VẬT TƯ VÀO ĐƠN -->
+      <div class="quick-add-box no-print">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+          <strong style="color:var(--primary);font-size:14px;">➕ Thêm vật tư / Tính số thùng cho khách</strong>
+          <label id="qaRoundFullWrap" class="checkbox-row">
+            <input id="qaRoundFullBox" type="checkbox" />
+            <span>Tự làm tròn lên nguyên thùng (không lấy viên lẻ)</span>
+          </label>
+        </div>
+
+        <div class="quick-add-row">
+          <div class="field">
+            <label for="qaProduct">Loại gạch / Vật tư</label>
+            <select id="qaProduct" class="select"></select>
+          </div>
+
+          <div class="field" id="qaModeField">
+            <label for="qaInputMode">Cách nhập SL</label>
+            <select id="qaInputMode" class="select">
+              <option value="m2">Nhập m² (tính thùng + viên)</option>
+              <option value="boxes">Nhập Thùng + Viên lẻ</option>
+              <option value="tiles">Nhập tổng số Viên</option>
+              <option value="m2_exact">Nhập m² đúng (không làm tròn)</option>
+            </select>
+          </div>
+
+          <div class="field" id="qaQtySingleField">
+            <label id="qaQtyLabel" for="qaQty">Số m² khách yêu cầu</label>
+            <input id="qaQty" class="input mono" type="number" min="0" step="any" placeholder="VD: 80" />
+          </div>
+
+          <div class="field" id="qaQtyBoxesField" style="display:none;">
+            <label>Số thùng &amp; Viên lẻ</label>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <input id="qaBoxes" class="input mono" type="number" min="0" step="1" placeholder="Thùng" />
+              <input id="qaLoose" class="input mono" type="number" min="0" step="1" placeholder="Viên lẻ" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="qaSellPrice">Đơn giá bán (đ)</label>
+            <input id="qaSellPrice" class="input mono" type="number" min="0" step="500" placeholder="0" />
+          </div>
+
+          <div class="field internal-only">
+            <label for="qaCostPrice">Đơn giá nhập (đ)</label>
+            <input id="qaCostPrice" class="input input-cost mono" type="number" min="0" step="500" placeholder="0" />
+          </div>
+
+          <div>
+            <button id="btnQuickAdd" class="btn btn-accent" type="button" style="height:37px;padding:0 18px;">
+              + Thêm vào đơn
+            </button>
+          </div>
+        </div>
+
+        <!-- Live preview ngay khi gõ số lượng -->
+        <div id="qaPreview" class="quick-preview">
+          <span>Chọn loại vật tư và nhập số lượng khách yêu cầu để xem ngay số thùng, giá bán và lời lãi.</span>
+        </div>
+      </div>
+
+      <!-- BẢNG CHI TIẾT ĐƠN HÀNG -->
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">📋 Bảng chi tiết vật tư, quy đổi thùng &amp; giá bán</h2>
+          <div class="btn-group no-print">
+            <button id="btnCopyZalo" class="btn btn-sm btn-primary" type="button">
+              📋 Sao chép báo giá Zalo
+            </button>
+            <button id="btnPrintCustomer" class="btn btn-sm" type="button">
+              🖨️ In / PDF báo giá khách
+            </button>
+            <button id="btnExportCSV" class="btn btn-sm" type="button">
+              📊 Xuất CSV (Excel)
+            </button>
+            <button id="btnSaveOrder" class="btn btn-sm btn-accent" type="button">
+              💾 Lưu đơn
+            </button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:42px;text-align:center;">STT</th>
+                <th style="min-width:190px;">Loại vật tư</th>
+                <th style="min-width:145px;">Khách yêu cầu</th>
+                <th style="min-width:145px;">Quy đổi Thùng / Viên</th>
+                <th class="num" style="min-width:95px;">SL thực tính</th>
+                <th class="num" style="min-width:118px;">Đơn giá bán</th>
+                <th class="num internal-only" style="min-width:118px;">Đơn giá nhập</th>
+                <th class="num" style="min-width:125px;">Thành tiền bán</th>
+                <th class="num internal-only" style="min-width:125px;">Thành tiền nhập</th>
+                <th class="num internal-only" style="min-width:125px;">Lãi gộp</th>
+                <th class="no-print" style="width:44px;text-align:center;"></th>
+              </tr>
+            </thead>
+            <tbody id="orderTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- CƠ CẤU DOANH THU & TỔNG KẾT CHI PHÍ -->
+      <div class="bottom-grid">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">📊 Cơ cấu doanh thu theo nhóm vật tư</h2>
+          </div>
+          <div class="card-body">
+            <div id="groupBreakdown" class="breakdown-list"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">💰 Tổng kết &amp; Điều chỉnh đơn hàng</h2>
+          </div>
+          <div class="card-body">
+            <div class="summary-rows">
+              <div class="summary-line">
+                <span>Tạm tính tiền bán</span>
+                <strong id="sumSubSell" class="mono">0 đ</strong>
+              </div>
+              <div class="summary-line no-print">
+                <label for="orderDiscount">Chiết khấu / Bớt cho khách (VNĐ)</label>
+                <input id="orderDiscount" class="input input-inline input-price mono" type="number" min="0" step="10000" value="0" />
+              </div>
+              <div class="summary-line total" style="color:var(--primary);">
+                <span>KHÁCH THANH TOÁN</span>
+                <span id="sumGrandSell" class="mono">0 đ</span>
+              </div>
+
+              <div class="internal-only" style="margin-top:8px;padding-top:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:10px;">
+                <div class="summary-line">
+                  <span>Tổng tiền nhập hàng</span>
+                  <strong id="sumSubCost" class="mono">0 đ</strong>
+                </div>
+                <div class="summary-line no-print">
+                  <label for="orderExtraCost">Chi phí vận chuyển / bốc xếp nội bộ (VNĐ)</label>
+                  <input id="orderExtraCost" class="input input-inline input-price input-cost mono" type="number" min="0" step="10000" value="0" />
+                </div>
+                <div class="summary-line total" id="sumNetProfitRow">
+                  <span>LÃI RÒNG DỰ KIẾN</span>
+                  <span id="sumNetProfit" class="mono">0 đ</span>
+                </div>
+                <div id="sumMissingWarning" style="font-size:12px;color:var(--amber);display:none;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         TAB 2: QUY ĐỔI NHANH m² <-> THÙNG
+         ================================================================= -->
+    <section id="tab-converter" class="tab-panel">
+      <div class="converter-grid">
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">📐 Máy tính quy đổi m² ↔ Thùng</h2>
+          </div>
+          <div class="card-body">
+            <div style="display:flex;flex-direction:column;gap:12px;">
+              <div class="field">
+                <label for="convProduct">Chọn loại gạch</label>
+                <select id="convProduct" class="select"></select>
+              </div>
+
+              <div class="field">
+                <label for="convMode">Nhập theo</label>
+                <select id="convMode" class="select">
+                  <option value="m2">Số m² khách cần</option>
+                  <option value="boxes">Số thùng + Viên lẻ</option>
+                  <option value="tiles">Tổng số viên</option>
+                </select>
+              </div>
+
+              <div class="field" id="convSingleField">
+                <label id="convQtyLabel" for="convQty">Số m² khách cần</label>
+                <input id="convQty" class="input mono" type="number" min="0" step="any" value="80" />
+              </div>
+
+              <div class="field" id="convBoxesField" style="display:none;">
+                <label>Số thùng &amp; Viên lẻ</label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <input id="convBoxes" class="input mono" type="number" min="0" step="1" value="10" />
+                  <input id="convLoose" class="input mono" type="number" min="0" step="1" value="0" />
+                </div>
+              </div>
+
+              <label class="checkbox-row" id="convRoundWrap">
+                <input id="convRoundFull" type="checkbox" />
+                <span>Làm tròn lên nguyên thùng</span>
+              </label>
+
+              <div id="convResultBox" class="converter-result-box"></div>
+
+              <button id="btnConvAddToOrder" class="btn btn-accent" type="button" style="width:100%;padding:11px;">
+                ➕ Đưa kết quả này vào đơn báo giá
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2 class="card-title">📊 So sánh nhanh tất cả loại gạch với <span id="convCompareM2Label" class="mono">80</span> m²</h2>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Loại gạch</th>
+                  <th class="num">m²/viên</th>
+                  <th class="num">Viên/thùng</th>
+                  <th class="num">m²/thùng</th>
+                  <th>Tư vấn đóng gói</th>
+                  <th class="num">m² thực</th>
+                  <th class="num">Giá bán</th>
+                  <th class="num">Tạm tính bán</th>
+                  <th class="num internal-only">Lãi dự kiến</th>
+                  <th style="width:76px;"></th>
+                </tr>
+              </thead>
+              <tbody id="convCompareBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         TAB 3: BẢNG GIÁ & DANH MỤC VẬT TƯ
+         ================================================================= -->
+    <section id="tab-catalog" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">🏷️ Danh mục vật tư, quy cách thùng &amp; bảng giá</h2>
+          <div class="btn-group">
+            <button id="btnOpenAddProduct" class="btn btn-accent btn-sm" type="button">
+              + Thêm loại gạch / vật tư mới
+            </button>
+            <button id="btnBackupCatalog" class="btn btn-sm" type="button">
+              ⬇️ Tải sao lưu JSON
+            </button>
+            <label class="btn btn-sm" style="margin:0;cursor:pointer;">
+              ⬆️ Nạp JSON
+              <input id="inputImportCatalog" type="file" accept=".json" style="display:none;" />
+            </label>
+            <button id="btnResetCatalog" class="btn btn-sm btn-danger-ghost" type="button">
+              ↺ Khôi phục mặc định Excel
+            </button>
+          </div>
+        </div>
+        <div class="card-body" style="padding-bottom:10px;">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+            <input id="catalogSearch" class="input" type="search" placeholder="🔍 Tìm tên gạch, kích thước (vd: 40x80, 60x60, ngói, ke...)" style="max-width:340px;" />
+            <select id="catalogGroupFilter" class="select" style="max-width:240px;">
+              <option value="all">Tất cả nhóm vật tư</option>
+              <option value="gach">I. Gạch ốp lát, Đá &amp; Thẻ gỗ</option>
+              <option value="ngoi">II. Ngói &amp; Phụ kiện lợp mái</option>
+              <option value="phukien">III. Phụ kiện ốp lát</option>
+            </select>
+            <span style="font-size:12.5px;color:var(--text-muted);margin-left:auto;">
+              💡 Sửa trực tiếp <strong>Giá bán</strong> hoặc <strong>Giá nhập</strong> ngay trong bảng — tự động lưu vào trình duyệt.
+            </span>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="min-width:200px;">Tên vật tư</th>
+                <th>Nhóm</th>
+                <th style="text-align:center;">ĐVT</th>
+                <th class="num">m²/viên</th>
+                <th class="num">Viên/thùng</th>
+                <th class="num">m²/thùng</th>
+                <th class="num">Đơn giá bán (đ)</th>
+                <th class="num internal-only">Đơn giá nhập (đ)</th>
+                <th class="num internal-only">Lãi / ĐVT</th>
+                <th style="width:92px;text-align:center;">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody id="catalogTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================
+         TAB 4: ĐƠN HÀNG ĐÃ LƯU
+         ================================================================= -->
+    <section id="tab-history" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2 class="card-title">🗂️ Lịch sử đơn hàng đã lưu</h2>
+        </div>
+        <div id="historyContainer" class="card-body"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL THÊM / SỬA VẬT TƯ -->
+  <div id="productModalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="productModalTitle">Thêm vật tư mới</h3>
+        <button id="btnCloseProductModal" class="btn btn-sm" type="button" style="background:rgba(255,255,255,0.16);color:#fff;border:none;">✕</button>
+      </div>
+      <form id="productForm">
+        <div class="modal-body">
+          <input id="pmId" type="hidden" />
+          <div class="form-grid">
+            <div class="field" style="grid-column:1 / -1;">
+              <label for="pmName">Tên vật tư *</label>
+              <input id="pmName" class="input" type="text" required placeholder="VD: Gạch bóng kiếng 80x80 cao cấp" />
+            </div>
+            <div class="field">
+              <label for="pmGroup">Nhóm vật tư</label>
+              <select id="pmGroup" class="select">
+                <option value="gach">I. Gạch ốp lát, Đá &amp; Thẻ gỗ</option>
+                <option value="ngoi">II. Ngói &amp; Phụ kiện lợp mái</option>
+                <option value="phukien">III. Phụ kiện ốp lát</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="pmUnit">Đơn vị tính</label>
+              <input id="pmUnit" class="input" type="text" value="m²" placeholder="m², viên, bì, cái, m..." />
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label class="checkbox-row">
+                <input id="pmIsTile" type="checkbox" checked />
+                <span>Có quy đổi diện tích (m² ↔ Viên ↔ Thùng)</span>
+              </label>
+            </div>
+            <div class="field" id="pmM2Field">
+              <label for="pmM2PerTile">Diện tích 1 viên (m²/viên)</label>
+              <input id="pmM2PerTile" class="input mono" type="number" min="0" step="any" placeholder="VD: 0.36" />
+            </div>
+            <div class="field" id="pmTilesField">
+              <label for="pmTilesPerBox">Số viên / thùng</label>
+              <input id="pmTilesPerBox" class="input mono" type="number" min="1" step="1" placeholder="VD: 4" />
+            </div>
+            <div class="field">
+              <label for="pmSellPrice">Đơn giá bán (VNĐ)</label>
+              <input id="pmSellPrice" class="input mono" type="number" min="0" step="500" value="0" />
+            </div>
+            <div class="field">
+              <label for="pmCostPrice">Đơn giá nhập (VNĐ)</label>
+              <input id="pmCostPrice" class="input input-cost mono" type="number" min="0" step="500" value="0" />
+            </div>
+            <div class="field" style="grid-column:1 / -1;">
+              <label for="pmNote">Ghi chú (tùy chọn)</label>
+              <input id="pmNote" class="input" type="text" placeholder="VD: Mã kho, quy cách thùng..." />
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="btnCancelProductModal" class="btn" type="button">Hủy</button>
+          <button class="btn btn-primary" type="submit">Lưu vật tư</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
