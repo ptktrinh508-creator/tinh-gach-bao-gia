@@ -506,6 +506,119 @@ body.customer-mode .kpi-grid {
   text-align: right;
 }
 
+/* Searchable Combobox */
+.combo-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.combo-input {
+  padding-right: 30px;
+}
+
+.combo-clear {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-light);
+  font-size: 12px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.combo-clear:hover {
+  background: #ece9e2;
+  color: var(--text-main);
+}
+
+.combo-dropdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 12px 28px rgba(15, 29, 48, 0.16);
+  max-height: 310px;
+  overflow-y: auto;
+  z-index: 70;
+  display: none;
+}
+
+.combo-dropdown.open {
+  display: block;
+}
+
+.combo-group-header {
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--primary);
+  background: #f1f5f9;
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+}
+
+.combo-option {
+  padding: 8px 11px;
+  cursor: pointer;
+  border-bottom: 1px solid #f2f0eb;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  transition: background 0.1s;
+}
+
+.combo-option:last-child {
+  border-bottom: none;
+}
+
+.combo-option:hover,
+.combo-option.highlighted {
+  background: var(--primary-soft);
+}
+
+.combo-option.selected {
+  background: #e5effa;
+}
+
+.combo-opt-name {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text-main);
+}
+
+.combo-opt-meta {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.combo-opt-price {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+.combo-empty {
+  padding: 14px 12px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
 /* Quick Add Bar */
 .quick-add-box {
   background: linear-gradient(180deg, #faf9f6 0%, #ffffff 100%);
