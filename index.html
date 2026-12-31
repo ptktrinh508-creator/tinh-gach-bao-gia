@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Tính Gạch, Quy Đổi Thùng & Báo Giá Lời Lãi</title>
+  <title>BÁN HÀNG — Tính Gạch, Quy Đổi Thùng & Báo Giá</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
@@ -16,7 +16,7 @@
       <div class="brand">
         <div class="brand-icon">G</div>
         <div>
-          <h1>Tính Gạch, Số Thùng &amp; Lời Lãi</h1>
+          <h1>BÁN HÀNG</h1>
           <p>Quy đổi m² ↔ Thùng/Viên · Báo giá vật tư · Quản lý lãi gộp</p>
         </div>
       </div>
@@ -38,10 +38,10 @@
   <nav class="nav-bar">
     <div class="nav-inner">
       <button class="nav-tab active" data-tab="order" type="button">
-        📦 Lập đơn &amp; Tính lời lãi <span id="navOrderCount" class="badge-count">0</span>
+        📦 BÁN HÀNG <span id="navOrderCount" class="badge-count">0</span>
       </button>
       <button class="nav-tab" data-tab="converter" type="button">
-        📐 Quy đổi nhanh m² ↔ Thùng
+        📐 Quy đổi m² sang thùng
       </button>
       <button class="nav-tab" data-tab="catalog" type="button">
         🏷️ Bảng giá &amp; Danh mục <span id="navCatalogCount" class="badge-count">0</span>
@@ -66,7 +66,7 @@
     <section id="tab-order" class="tab-panel active">
       <!-- Header riêng cho bản in -->
       <div class="print-only-header">
-        <h2 id="printTitle">BẢNG BÁO GIÁ &amp; TỔNG HỢP VẬT TƯ</h2>
+        <h2 id="printTitle">BÁN HÀNG — BẢNG BÁO GIÁ VẬT TƯ</h2>
         <div class="print-only-meta">
           <span><strong>Khách hàng:</strong> <span id="printCustomer">—</span></span>
           <span><strong>Địa chỉ / SĐT:</strong> <span id="printAddress">—</span></span>
@@ -149,8 +149,13 @@
 
         <div class="quick-add-row">
           <div class="field">
-            <label for="qaProduct">Loại gạch / Vật tư</label>
-            <select id="qaProduct" class="select"></select>
+            <label for="qaProductSearch">Loại gạch / Vật tư</label>
+            <div class="combo-wrap" id="qaComboWrap">
+              <input id="qaProduct" type="hidden" />
+              <input id="qaProductSearch" class="input combo-input" type="text" autocomplete="off" placeholder="Gõ để tìm nhanh (vd: 40x80, 60x60, ngói, ke...)" />
+              <button id="qaProductClear" class="combo-clear" type="button" title="Xóa ô tìm kiếm">✕</button>
+              <div id="qaProductDropdown" class="combo-dropdown" role="listbox"></div>
+            </div>
           </div>
 
           <div class="field" id="qaModeField">
@@ -202,7 +207,7 @@
       <!-- BẢNG CHI TIẾT ĐƠN HÀNG -->
       <div class="card">
         <div class="card-header">
-          <h2 class="card-title">📋 Bảng chi tiết vật tư, quy đổi thùng &amp; giá bán</h2>
+          <h2 class="card-title">📋 BÁN HÀNG</h2>
           <div class="btn-group no-print">
             <button id="btnCopyZalo" class="btn btn-sm btn-primary" type="button">
               📋 Sao chép báo giá Zalo
@@ -298,13 +303,18 @@
       <div class="converter-grid">
         <div class="card">
           <div class="card-header">
-            <h2 class="card-title">📐 Máy tính quy đổi m² ↔ Thùng</h2>
+            <h2 class="card-title">📐 Quy đổi m² sang thùng</h2>
           </div>
           <div class="card-body">
             <div style="display:flex;flex-direction:column;gap:12px;">
               <div class="field">
-                <label for="convProduct">Chọn loại gạch</label>
-                <select id="convProduct" class="select"></select>
+                <label for="convProductSearch">Chọn loại gạch</label>
+                <div class="combo-wrap" id="convComboWrap">
+                  <input id="convProduct" type="hidden" />
+                  <input id="convProductSearch" class="input combo-input" type="text" autocomplete="off" placeholder="Gõ kích thước gạch (vd: 60x60, 80x80, 15x90...)" />
+                  <button id="convProductClear" class="combo-clear" type="button" title="Xóa ô tìm kiếm">✕</button>
+                  <div id="convProductDropdown" class="combo-dropdown" role="listbox"></div>
+                </div>
               </div>
 
               <div class="field">
@@ -359,7 +369,6 @@
                   <th class="num">m² thực</th>
                   <th class="num">Giá bán</th>
                   <th class="num">Tạm tính bán</th>
-                  <th class="num internal-only">Lãi dự kiến</th>
                   <th style="width:76px;"></th>
                 </tr>
               </thead>
