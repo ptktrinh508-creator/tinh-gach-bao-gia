@@ -204,6 +204,106 @@
         </div>
       </div>
 
+      <!-- TÍNH SỐ VIÊN CẦN CẮT & TIỀN CÔNG CẮT THEO KÍCH THƯỚC -->
+      <div class="card no-print cut-card">
+        <div class="card-header">
+          <h2 class="card-title">✂️ Tính số viên cần cắt &amp; Tiền công cắt theo loại gạch</h2>
+          <div class="btn-group">
+            <button id="btnToggleCutRates" class="btn btn-sm" type="button">
+              ⚙️ Bảng giá công cắt theo kích thước
+            </button>
+            <button id="btnToggleCutPanel" class="btn btn-sm btn-ghost" type="button">
+              Thu gọn ▲
+            </button>
+          </div>
+        </div>
+
+        <div id="cutPanelBody" class="card-body">
+          <!-- Bảng cấu hình đơn giá công cắt theo từng kích thước gạch (ẩn/hiện) -->
+          <div id="cutRatesDrawer" class="cut-rates-drawer" style="display:none;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+              <strong style="color:var(--primary);font-size:13px;">⚙️ Điều chỉnh đơn giá công cắt mặc định theo kích thước gạch (VNĐ / mét tới)</strong>
+              <button id="btnResetCutRates" class="btn btn-sm btn-danger-ghost" type="button">↺ Khôi phục mặc định</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Kích thước gạch</th>
+                    <th class="num">Đơn giá công cắt bán (đ/m)</th>
+                    <th class="num internal-only">Đơn giá công cắt nhập / trả thợ (đ/m)</th>
+                  </tr>
+                </thead>
+                <tbody id="cutRatesTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="cut-form-grid">
+            <div class="field">
+              <label for="cutProductSearch">Loại gạch đem cắt</label>
+              <div class="combo-wrap" id="cutComboWrap">
+                <input id="cutProduct" type="hidden" />
+                <input id="cutProductSearch" class="input combo-input" type="text" autocomplete="off" placeholder="Gõ tìm loại gạch (vd: 80x80, 60x60, 40x80...)" />
+                <button id="cutProductClear" class="combo-clear" type="button" title="Xóa ô tìm kiếm">✕</button>
+                <div id="cutProductDropdown" class="combo-dropdown" role="listbox"></div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="cutOrientation">Hướng cắt (Dài thanh × Cạnh chia)</label>
+              <select id="cutOrientation" class="select"></select>
+            </div>
+
+            <div class="field">
+              <label for="cutLengthM">Tổng mét dài cần (m)</label>
+              <input id="cutLengthM" class="input mono" type="number" min="0" step="any" value="52" placeholder="VD: 52" />
+            </div>
+
+            <div class="field">
+              <label for="cutStripHeightCm">Chiều cao thanh len (cm)</label>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input id="cutStripHeightCm" class="input mono" type="number" min="1" step="any" value="12" style="width:82px;" />
+                <div class="chip-row" id="cutHeightPresets">
+                  <button class="chip-btn" type="button" data-height="10">10</button>
+                  <button class="chip-btn active" type="button" data-height="12">12</button>
+                  <button class="chip-btn" type="button" data-height="15">15</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="cutWasteTiles">Hao hụt thêm (viên)</label>
+              <input id="cutWasteTiles" class="input mono" type="number" min="0" step="1" value="0" />
+            </div>
+
+            <div class="field">
+              <label for="cutSellRate">Công cắt bán (đ/m) <span id="cutSizeBadge" class="cut-size-tag"></span></label>
+              <div style="display:flex;gap:5px;">
+                <input id="cutSellRate" class="input mono" type="number" min="0" step="500" value="10000" />
+                <button id="btnSaveSizeRate" class="btn btn-sm" type="button" title="Lưu mức giá này làm mặc định cho kích thước gạch đang chọn">💾</button>
+              </div>
+            </div>
+
+            <div class="field internal-only">
+              <label for="cutCostRate">Công cắt trả thợ (đ/m)</label>
+              <input id="cutCostRate" class="input input-cost mono" type="number" min="0" step="500" value="10000" />
+            </div>
+
+            <div class="field">
+              <label for="cutMode">Cách tính viên cuối</label>
+              <select id="cutMode" class="select">
+                <option value="full_tile">Cắt trọn viên cuối (đủ nhát)</option>
+                <option value="exact_strips">Chỉ xẻ đúng số thanh cần</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Khung kết quả tính toán cắt gạch từng bước -->
+          <div id="cutResultArea" class="cut-result-grid"></div>
+        </div>
+      </div>
+
       <!-- BẢNG CHI TIẾT ĐƠN HÀNG -->
       <div class="card">
         <div class="card-header">
