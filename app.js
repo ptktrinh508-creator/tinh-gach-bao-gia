@@ -125,6 +125,224 @@
       .replace(/"/g, '&quot;');
   }
 
+  // Chuẩn hóa tiếng Việt không dấu để gõ gợi ý nhanh (vd: "gach tuong" -> "Gạch tường 40x80")
+  function normalizeText(str) {
+    return String(str ?? '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .toLowerCase()
+      .trim();
+  }
+
+  /**
+   * Tạo ô chọn vật tư có gõ gợi ý (searchable combobox) mượt trên cả máy tính & điện thoại.
+   */
+  function createProductCombobox(cfg) {
+    const wrap = $(cfg.wrapId);
+    const hiddenInput = $(cfg.hiddenId);
+    const textInput = $(cfg.inputId);
+    const clearBtn = $(cfg.clearId);
+    const dropdown = $(cfg.dropdownId);
+
+    let highlightIndex = -1;
+    let currentFiltered = [];
+
+    function getItems() {
+      return cfg.getItems();
+    }
+
+    function formatDisplayLabel(p) {
+      if (!p) return '';
+      if (p.isTile && p.m2PerTile > 0 && p.tilesPerBox > 0) {
+        return `${p.name} (${roundDecimals(p.m2PerTile * p.tilesPerBox, 2)} m²/thùng · ${p.tilesPerBox}v)`;
+      }
+      return `${p.name} (${p.unit})`;
+    }
+
+    function renderList(query) {
+      const items = getItems();
+      const q = normalizeText(query);
+      const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+
+      currentFiltered = items.filter((p) => {
+        if (tokens.length === 0) return true;
+        const haystack = normalizeText(
+          `${p.name} ${p.note || ''} ${p.unit || ''} ${GROUPS[p.group] ? GROUPS[p.group].name : ''}`
+        );
+        return tokens.every((tok) => haystack.includes(tok));
+      });
+
+      if (currentFiltered.length === 0) {
+        dropdown.innerHTML = `<div class="combo-empty">Không tìm thấy vật tư phù hợp với "${escapeHtml(query)}"</div>`;
+        highlightIndex = -1;
+        return;
+      }
+
+      const selectedId = hiddenInput.value;
+      const groupOrder = ['gach', 'ngoi', 'phukien'];
+      let html = '';
+      let flatIdx = 0;
+
+      if (cfg.grouped) {
+        const ordered = [];
+        for (const grpKey of groupOrder) {
+          const grpItems = currentFiltered.filter((p) => p.group === grpKey);
+          if (grpItems.length === 0) continue;
+          const grp = GROUPS[grpKey];
+          html += `<div class="combo-group-header">${escapeHtml(grp.roman + '. ' + grp.name)}</div>`;
+          for (const p of grpItems) {
+            ordered.push(p);
+            const spec = p.isTile
+              ? `${p.m2PerTile} m²/v · ${p.tilesPerBox} v/thùng (${roundDecimals(p.m2PerTile * p.tilesPerBox, 2)} m²/thùng)`
+              : `ĐVT: ${p.unit}`;
+            const isSel = p.id === selectedId;
+            html += `
+              <div class="combo-option${isSel ? ' selected' : ''}" role="option" data-combo-idx="${flatIdx}" data-pid="${escapeHtml(p.id)}">
+                <div>
+                  <div class="combo-opt-name">${escapeHtml(p.name)}</div>
+                  <div class="combo-opt-meta">${escapeHtml(spec)}</div>
+                </div>
+                <div class="combo-opt-price mono">${p.sellPrice > 0 ? formatVND(p.sellPrice) + 'đ' : 'Chưa giá'}</div>
+              </div>
+            `;
+            flatIdx += 1;
+          }
+        }
+        currentFiltered = ordered;
+      } else {
+        for (const p of currentFiltered) {
+          const spec = `${p.m2PerTile} m²/v · ${p.tilesPerBox} v/thùng (${roundDecimals(p.m2PerTile * p.tilesPerBox, 2)} m²/thùng)`;
+          const isSel = p.id === selectedId;
+          html += `
+            <div class="combo-option${isSel ? ' selected' : ''}" role="option" data-combo-idx="${flatIdx}" data-pid="${escapeHtml(p.id)}">
+              <div>
+                <div class="combo-opt-name">${escapeHtml(p.name)}</div>
+                <div class="combo-opt-meta">${escapeHtml(spec)}</div>
+              </div>
+              <div class="combo-opt-price mono">${p.sellPrice > 0 ? formatVND(p.sellPrice) + 'đ' : ''}</div>
+            </div>
+          `;
+          flatIdx += 1;
+        }
+      }
+
+      dropdown.innerHTML = html;
+      highlightIndex = 0;
+      applyHighlight();
+    }
+
+    function applyHighlight() {
+      const opts = dropdown.querySelectorAll('.combo-option');
+      opts.forEach((el, idx) => {
+        el.classList.toggle('highlighted', idx === highlightIndex);
+      });
+      if (highlightIndex >= 0 && opts[highlightIndex]) {
+        opts[highlightIndex].scrollIntoView({ block: 'nearest' });
+      }
+    }
+
+    function open(showAll) {
+      renderList(showAll ? '' : textInput.value);
+      dropdown.classList.add('open');
+    }
+
+    function close(restoreSelectedLabel) {
+      dropdown.classList.remove('open');
+      if (restoreSelectedLabel) {
+        const cur = getItems().find((p) => p.id === hiddenInput.value);
+        if (cur) textInput.value = formatDisplayLabel(cur);
+      }
+    }
+
+    function selectProduct(pid, triggerChange) {
+      const prod = getItems().find((p) => p.id === pid);
+      if (!prod) return;
+      hiddenInput.value = prod.id;
+      textInput.value = formatDisplayLabel(prod);
+      close(false);
+      if (triggerChange && cfg.onChange) cfg.onChange(prod);
+    }
+
+    textInput.addEventListener('focus', () => {
+      textInput.select();
+      open(true);
+    });
+
+    textInput.addEventListener('input', () => {
+      renderList(textInput.value);
+      dropdown.classList.add('open');
+    });
+
+    textInput.addEventListener('keydown', (e) => {
+      if (!dropdown.classList.contains('open') && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+        open(true);
+        e.preventDefault();
+        return;
+      }
+      if (!dropdown.classList.contains('open')) return;
+
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (currentFiltered.length > 0) {
+          highlightIndex = (highlightIndex + 1) % currentFiltered.length;
+          applyHighlight();
+        }
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        if (currentFiltered.length > 0) {
+          highlightIndex = (highlightIndex - 1 + currentFiltered.length) % currentFiltered.length;
+          applyHighlight();
+        }
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (highlightIndex >= 0 && currentFiltered[highlightIndex]) {
+          selectProduct(currentFiltered[highlightIndex].id, true);
+        }
+      } else if (e.key === 'Escape') {
+        close(true);
+        textInput.blur();
+      }
+    });
+
+    dropdown.addEventListener('mousedown', (e) => {
+      const opt = e.target.closest('.combo-option');
+      if (!opt) return;
+      e.preventDefault();
+      selectProduct(opt.dataset.pid, true);
+    });
+
+    clearBtn.addEventListener('click', () => {
+      textInput.value = '';
+      textInput.focus();
+      open(true);
+    });
+
+    document.addEventListener('click', (e) => {
+      if (!wrap.contains(e.target) && dropdown.classList.contains('open')) {
+        close(true);
+      }
+    });
+
+    return {
+      syncSelection() {
+        const items = getItems();
+        if (items.length === 0) {
+          hiddenInput.value = '';
+          textInput.value = '';
+          return;
+        }
+        const existing = items.find((p) => p.id === hiddenInput.value) || items[0];
+        selectProduct(existing.id, false);
+      },
+      selectProduct,
+    };
+  }
+
+  let qaCombo = null;
+  let convCombo = null;
+
   // === MODE SWITCH ===
   function setCustomerMode(enabled) {
     isCustomerMode = Boolean(enabled);
@@ -148,41 +366,35 @@
     if (tabName === 'history') renderHistory();
   }
 
-  // === POPULATE SELECTS ===
+  // === POPULATE SELECTS (COMBOBOXES) ===
   function populateProductSelects() {
-    const qaSelect = $('qaProduct');
-    const prevQa = qaSelect.value;
-    const convSelect = $('convProduct');
-    const prevConv = convSelect.value;
-
-    const groupOrder = ['gach', 'ngoi', 'phukien'];
-    let qaHtml = '';
-    for (const grpKey of groupOrder) {
-      const grp = GROUPS[grpKey];
-      const items = catalog.filter((p) => p.group === grpKey);
-      if (items.length === 0) continue;
-      qaHtml += `<optgroup label="${escapeHtml(grp.roman + '. ' + grp.name)}">`;
-      for (const p of items) {
-        const spec = p.isTile
-          ? ` (${roundDecimals(p.m2PerTile * p.tilesPerBox, 2)} m²/thùng · ${p.tilesPerBox}v)`
-          : ` (${p.unit})`;
-        const priceHint = p.sellPrice > 0 ? ` — ${formatVND(p.sellPrice)}đ` : '';
-        qaHtml += `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name + spec + priceHint)}</option>`;
-      }
-      qaHtml += '</optgroup>';
+    if (!qaCombo) {
+      qaCombo = createProductCombobox({
+        wrapId: 'qaComboWrap',
+        hiddenId: 'qaProduct',
+        inputId: 'qaProductSearch',
+        clearId: 'qaProductClear',
+        dropdownId: 'qaProductDropdown',
+        grouped: true,
+        getItems: () => catalog,
+        onChange: () => syncQuickAddProductDefaults(false),
+      });
     }
-    qaSelect.innerHTML = qaHtml;
-    if (prevQa && catalog.some((p) => p.id === prevQa)) qaSelect.value = prevQa;
+    if (!convCombo) {
+      convCombo = createProductCombobox({
+        wrapId: 'convComboWrap',
+        hiddenId: 'convProduct',
+        inputId: 'convProductSearch',
+        clearId: 'convProductClear',
+        dropdownId: 'convProductDropdown',
+        grouped: false,
+        getItems: () => catalog.filter((p) => p.isTile && p.m2PerTile > 0 && p.tilesPerBox > 0),
+        onChange: () => renderConverter(),
+      });
+    }
 
-    // Converter chỉ liệt kê các loại gạch có quy đổi m² <-> thùng
-    const tileProducts = catalog.filter((p) => p.isTile && p.m2PerTile > 0 && p.tilesPerBox > 0);
-    convSelect.innerHTML = tileProducts
-      .map((p) => {
-        const m2Box = roundDecimals(p.m2PerTile * p.tilesPerBox, 2);
-        return `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} — ${p.m2PerTile} m²/v · ${p.tilesPerBox} v/thùng (${m2Box} m²/thùng)</option>`;
-      })
-      .join('');
-    if (prevConv && tileProducts.some((p) => p.id === prevConv)) convSelect.value = prevConv;
+    qaCombo.syncSelection();
+    convCombo.syncSelection();
 
     $('navCatalogCount').textContent = catalog.length;
     syncQuickAddProductDefaults(false);
@@ -670,12 +882,12 @@
           <div class="converter-stat-val mono">${formatQty(calc.actualQty)} m²</div>
         </div>
         <div>
+          <div class="converter-stat-label">Quy cách thùng</div>
+          <div class="converter-stat-val mono">${calc.m2PerBox} m²/thùng</div>
+        </div>
+        <div>
           <div class="converter-stat-label">Tạm tính bán</div>
           <div class="converter-stat-val mono">${calc.sellPrice > 0 ? formatVND(calc.sellTotal) + ' đ' : 'Chưa có giá'}</div>
-        </div>
-        <div class="internal-only">
-          <div class="converter-stat-label">Lãi gộp dự kiến</div>
-          <div class="converter-stat-val mono">${calc.hasCost && calc.sellPrice > 0 ? formatVND(calc.profit) + ' đ' : '—'}</div>
         </div>
       </div>
     `;
@@ -709,7 +921,6 @@
             <td class="num mono">${formatQty(c.actualQty)} m²</td>
             <td class="num mono">${p.sellPrice > 0 ? formatVND(p.sellPrice) : '<span style="color:var(--text-light);">—</span>'}</td>
             <td class="num mono"><strong>${p.sellPrice > 0 ? formatVND(c.sellTotal) : '—'}</strong></td>
-            <td class="num mono internal-only ${c.profit > 0 ? 'profit-pos' : ''}">${c.hasCost && p.sellPrice > 0 ? formatVND(c.profit) : '—'}</td>
             <td style="text-align:center;">
               <button class="btn btn-sm" type="button" data-action="conv-quick-add" data-pid="${escapeHtml(p.id)}" data-m2="${compareM2}">+ Đơn</button>
             </td>
@@ -1102,8 +1313,7 @@
       showToast('Đã tạo đơn hàng mới.');
     });
 
-    // Quick add controls
-    $('qaProduct').addEventListener('change', () => syncQuickAddProductDefaults(false));
+    // Quick add controls (qaProduct handled by combobox onChange)
     $('qaInputMode').addEventListener('change', () => syncQuickAddProductDefaults(true));
     $('qaRoundFullBox').addEventListener('change', updateQuickAddPreview);
     ['qaQty', 'qaBoxes', 'qaLoose', 'qaSellPrice', 'qaCostPrice'].forEach((id) => {
@@ -1173,8 +1383,8 @@
     $('btnExportCSV').addEventListener('click', exportOrderCSV);
     $('btnSaveOrder').addEventListener('click', saveCurrentOrderToHistory);
 
-    // Converter tab events
-    ['convProduct', 'convMode', 'convRoundFull'].forEach((id) => {
+    // Converter tab events (convProduct handled by combobox onChange)
+    ['convMode', 'convRoundFull'].forEach((id) => {
       $(id).addEventListener('change', renderConverter);
     });
     ['convQty', 'convBoxes', 'convLoose'].forEach((id) => {
