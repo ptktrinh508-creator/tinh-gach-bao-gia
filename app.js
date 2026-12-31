@@ -7,8 +7,12 @@
   const {
     GROUPS,
     DEFAULT_CATALOG,
+    DEFAULT_CUTTING_RATES,
     SAMPLE_ORDER_VINH_HIEN,
     SAMPLE_ORDER_TRANG_TINH_1,
+    parseTileDimensionsCm,
+    findCuttingRateForSize,
+    calculateTileCutting,
     calculateLine,
     calculateOrderSummary,
     roundDecimals,
@@ -21,10 +25,12 @@
     catalog: 'tinh_gach_catalog_v1',
     currentOrder: 'tinh_gach_current_order_v1',
     savedOrders: 'tinh_gach_saved_orders_v1',
+    cuttingRates: 'tinh_gach_cutting_rates_v1',
   };
 
   // === STATE ===
   let catalog = loadCatalog();
+  let cuttingRates = loadCuttingRates();
   let currentOrder = loadCurrentOrder();
   let savedOrders = loadSavedOrders();
   let isCustomerMode = false;
@@ -52,6 +58,23 @@
   function persistCatalog() {
     try {
       localStorage.setItem(STORAGE_KEYS.catalog, JSON.stringify(catalog));
+    } catch (_) {}
+  }
+
+  function loadCuttingRates() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.cuttingRates);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (_) {}
+    return deepClone(DEFAULT_CUTTING_RATES);
+  }
+
+  function persistCuttingRates() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.cuttingRates, JSON.stringify(cuttingRates));
     } catch (_) {}
   }
 
@@ -342,6 +365,7 @@
 
   let qaCombo = null;
   let convCombo = null;
+  let cutCombo = null;
 
   // === MODE SWITCH ===
   function setCustomerMode(enabled) {
@@ -392,12 +416,31 @@
         onChange: () => renderConverter(),
       });
     }
+    if (!cutCombo) {
+      cutCombo = createProductCombobox({
+        wrapId: 'cutComboWrap',
+        hiddenId: 'cutProduct',
+        inputId: 'cutProductSearch',
+        clearId: 'cutProductClear',
+        dropdownId: 'cutProductDropdown',
+        grouped: false,
+        getItems: () => catalog.filter((p) => p.isTile && p.m2PerTile > 0 && p.tilesPerBox > 0),
+        onChange: () => syncCutProductDefaults(),
+      });
+    }
 
     qaCombo.syncSelection();
     convCombo.syncSelection();
+    // Mặc định chọn gạch 80x80 lần đầu để khớp đúng ví dụ 80x80 / 52m / len 12cm
+    if (!$('cutProduct').value && catalog.some((p) => p.id === 'gach-nen-80x80')) {
+      cutCombo.selectProduct('gach-nen-80x80', false);
+    } else {
+      cutCombo.syncSelection();
+    }
 
     $('navCatalogCount').textContent = catalog.length;
     syncQuickAddProductDefaults(false);
+    syncCutProductDefaults();
   }
 
   // === QUICK ADD LOGIC ===
@@ -554,6 +597,218 @@
     $('qaLoose').value = '';
     updateQuickAddPreview();
     showToast(`Đã thêm "${product.name}" (${calc.packingText}) vào đơn.`);
+  }
+
+  // === TÍNH CẮT GẠCH & TIỀN CÔNG CẮT THEO KÍCH THƯỚC ===
+  function syncCutProductDefaults() {
+    const product = catalog.find((p) => p.id === $('cutProduct').value);
+    if (!product) return;
+
+    const dims = parseTileDimensionsCm(product);
+    const orientSel = $('cutOrientation');
+
+    if (dims.sideA === dims.sideB) {
+      orientSel.innerHTML = `<option value="${dims.sideB}x${dims.sideA}">Gạch vuông ${dims.sideA}×${dims.sideB} cm (thanh dài ${dims.sideB} cm)</option>`;
+    } else {
+      orientSel.innerHTML = `
+        <option value="${dims.sideB}x${dims.sideA}">Thanh dài ${dims.sideB} cm (chia cạnh ${dims.sideA} cm)</option>
+        <option value="${dims.sideA}x${dims.sideB}">Thanh dài ${dims.sideA} cm (chia cạnh ${dims.sideB} cm)</option>
+      `;
+    }
+
+    const rate = findCuttingRateForSize(dims.sizeKey, cuttingRates);
+    $('cutSizeBadge').textContent = dims.sizeKey;
+    $('cutSellRate').value = rate.sellRate;
+    $('cutCostRate').value = rate.costRate;
+
+    renderCuttingCalculation();
+  }
+
+  function getCutParamsFromUI() {
+    const product = catalog.find((p) => p.id === $('cutProduct').value);
+    const orientVal = ($('cutOrientation').value || '80x80').split('x');
+    const tileLengthCm = Number(orientVal[0]) || 80;
+    const tileWidthCm = Number(orientVal[1]) || 80;
+
+    return {
+      product,
+      tileLengthCm,
+      tileWidthCm,
+      stripHeightCm: Number($('cutStripHeightCm').value) || 12,
+      requiredLengthM: Number($('cutLengthM').value) || 0,
+      wasteTiles: Math.floor(Number($('cutWasteTiles').value) || 0),
+      cutMode: $('cutMode').value || 'full_tile',
+      cutSellRate: Number($('cutSellRate').value) || 0,
+      cutCostRate: Number($('cutCostRate').value) || 0,
+    };
+  }
+
+  function renderCuttingRatesTable() {
+    const tbody = $('cutRatesTableBody');
+    if (!tbody) return;
+    tbody.innerHTML = cuttingRates
+      .map(
+        (r) => `
+        <tr>
+          <td><strong>${escapeHtml(r.label)}</strong> <span class="cut-size-tag">${escapeHtml(r.sizeKey)}</span></td>
+          <td class="num">
+            <input class="input input-inline input-price mono" type="number" min="0" step="500"
+              data-cut-rate-id="${escapeHtml(r.id)}" data-cut-rate-field="sellRate" value="${r.sellRate}" />
+          </td>
+          <td class="num cost-cell internal-only">
+            <input class="input input-inline input-price input-cost mono" type="number" min="0" step="500"
+              data-cut-rate-id="${escapeHtml(r.id)}" data-cut-rate-field="costRate" value="${r.costRate}" />
+          </td>
+        </tr>
+      `
+      )
+      .join('');
+  }
+
+  function renderCuttingCalculation() {
+    const area = $('cutResultArea');
+    if (!area) return;
+
+    const params = getCutParamsFromUI();
+    const res = calculateTileCutting(params);
+    const prodName = params.product ? params.product.name : 'Gạch';
+
+    if (!res.valid) {
+      area.innerHTML = `
+        <div class="cut-steps-box" style="grid-column:1 / -1;">
+          <span style="color:var(--text-muted);">${escapeHtml(res.error || 'Nhập tổng số mét dài khách cần để tính số viên cần cắt và tiền công cắt.')}</span>
+        </div>
+      `;
+      return;
+    }
+
+    const remainderDesc =
+      res.remainderCm > 0
+        ? `dư ${formatQty(res.remainderCm)} cm nên cần <strong>${res.cutsPerFullTile} nhát cắt/viên</strong>`
+        : `chia vừa khít nên chỉ cần <strong>${res.cutsPerFullTile} nhát cắt/viên</strong>`;
+
+    const lastTileDetail =
+      res.lastTileStrips > 0
+        ? ` (${res.fullTilesCount} viên đầu được ${res.fullTilesCount * res.stripsPerTile} thanh, viên cuối lấy ${res.lastTileStrips} thanh, còn dư ${res.spareStrips} thanh)`
+        : ' (vừa tròn số viên)';
+
+    const wasteDetail = res.wasteTiles > 0 ? ` + ${res.wasteTiles} viên hao hụt` : '';
+
+    const altNoteHtml =
+      res.lastTileStrips > 0 && res.totalCutMetersFull !== res.totalCutMetersExact
+        ? `<div class="cut-note">
+             💡 <strong>So sánh viên cuối:</strong>
+             Cắt trọn viên (${res.tilesNeeded} viên × ${res.cutsPerFullTile} nhát) = <strong>${formatQty(res.totalCutMetersFull)} m</strong> (${formatVND(res.cutSellTotalFull)} đ) ·
+             Chỉ xẻ đúng ${res.lastTileStrips} nhát lấy ${res.lastTileStrips} thanh cuối = <strong>${formatQty(res.totalCutMetersExact)} m</strong> (${formatVND(res.cutSellTotalExact)} đ).
+           </div>`
+        : '';
+
+    area.innerHTML = `
+      <div class="cut-steps-box">
+        <div class="cut-steps-title">📐 Cách tính cụ thể (${escapeHtml(prodName)} → thanh len cao ${formatQty(res.stripHeightCm)} cm, dài ${formatQty(res.stripLengthM)} m):</div>
+        <ul class="cut-steps-list">
+          <li><strong>Số thanh cần:</strong> <span class="mono">${formatQty(res.requiredLengthM)} m ÷ ${formatQty(res.stripLengthM)} m/thanh = <strong>${res.stripsNeeded} thanh</strong></span></li>
+          <li><strong>Số thanh cắt được từ 1 viên:</strong> <span class="mono">⌊${res.tileWidthCm} ÷ ${formatQty(res.stripHeightCm)}⌋ = <strong>${res.stripsPerTile} thanh</strong></span> (${remainderDesc})</li>
+          <li><strong>Số viên gạch cần cắt:</strong> <span class="mono">⌈${res.stripsNeeded} ÷ ${res.stripsPerTile}⌉${wasteDetail} = <strong>${res.tilesNeeded} viên</strong></span>${lastTileDetail}</li>
+          <li><strong>Tổng mét tới cắt:</strong> <span class="mono">${res.totalCuts} nhát × ${formatQty(res.stripLengthM)} m = <strong>${formatQty(res.totalCutMeters)} m</strong></span></li>
+          <li><strong>Thành tiền công cắt:</strong> <span class="mono">${formatQty(res.totalCutMeters)} m × ${formatVND(res.cutSellRate)} đ = <strong>${formatVND(res.cutSellTotal)} đ</strong></span></li>
+        </ul>
+        ${altNoteHtml}
+      </div>
+
+      <div class="cut-summary-box">
+        <div class="cut-summary-metrics">
+          <div>
+            <div class="cut-metric-label">Số viên gạch cần cắt</div>
+            <div class="cut-metric-val mono">${res.tilesNeeded} viên</div>
+            <div class="cut-metric-sub">${escapeHtml(res.tilePackingText)} · ${formatQty(res.tileAreaM2)} m²</div>
+          </div>
+          <div>
+            <div class="cut-metric-label">Tiền công cắt</div>
+            <div class="cut-metric-val mono" style="color:#fde68a;">${formatVND(res.cutSellTotal)} đ</div>
+            <div class="cut-metric-sub">${formatQty(res.totalCutMeters)} m × ${formatVND(res.cutSellRate)} đ/m</div>
+          </div>
+          <div>
+            <div class="cut-metric-label">Tiền gạch cắt</div>
+            <div class="cut-metric-val mono">${res.tileSellTotal > 0 ? formatVND(res.tileSellTotal) + ' đ' : 'Chưa giá'}</div>
+            <div class="cut-metric-sub">${params.product && params.product.sellPrice > 0 ? formatVND(params.product.sellPrice) + ' đ/m²' : 'Nhập giá trong Danh mục'}</div>
+          </div>
+          <div>
+            <div class="cut-metric-label">Tổng (Gạch + Công cắt)</div>
+            <div class="cut-metric-val mono">${formatVND(res.combinedSellTotal)} đ</div>
+            <div class="cut-metric-sub internal-only">Lãi dự kiến: ${formatVND(res.combinedProfit)} đ</div>
+          </div>
+        </div>
+
+        <div class="cut-actions">
+          <button id="btnAddCutBoth" class="btn btn-accent btn-sm" type="button" style="flex:1;">
+            + Thêm Gạch cắt &amp; Công cắt vào BÁN HÀNG
+          </button>
+          <button id="btnAddCutLaborOnly" class="btn btn-sm" type="button">
+            + Chỉ thêm Công cắt
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  function addCuttingToOrder(includeTiles) {
+    const params = getCutParamsFromUI();
+    const res = calculateTileCutting(params);
+    if (!res.valid || !params.product) {
+      showToast('Vui lòng nhập số mét dài hợp lệ trước khi thêm.');
+      return;
+    }
+
+    const dims = parseTileDimensionsCm(params.product);
+    if (includeTiles) {
+      currentOrder.items.push({
+        uid: makeUid(),
+        productId: params.product.id,
+        inputMode: 'tiles',
+        tiles: res.tilesNeeded,
+        sellPrice: params.product.sellPrice || 0,
+        costPrice: params.product.costPrice || 0,
+        note: `Gạch cắt len ${formatQty(res.stripHeightCm)}cm (${formatQty(res.requiredLengthM)}m dài · ${res.tilesNeeded} viên)`,
+      });
+    }
+
+    // Đảm bảo mục "Công cắt" có trong danh mục
+    let laborProd = catalog.find((p) => p.id === 'cong-cat');
+    if (!laborProd) {
+      laborProd = {
+        id: 'cong-cat',
+        name: 'Công cắt',
+        group: 'gach',
+        unit: 'm',
+        isTile: false,
+        m2PerTile: 0,
+        tilesPerBox: 0,
+        sellPrice: res.cutSellRate,
+        costPrice: res.cutCostRate,
+        note: 'Phí gia công cắt gạch',
+      };
+      catalog.push(laborProd);
+      persistCatalog();
+    }
+
+    currentOrder.items.push({
+      uid: makeUid(),
+      productId: laborProd.id,
+      inputMode: 'qty',
+      quantity: res.totalCutMeters,
+      sellPrice: res.cutSellRate,
+      costPrice: res.cutCostRate,
+      note: `Cắt ${dims.sizeKey} → len ${formatQty(res.stripHeightCm)}cm (${res.tilesNeeded} viên · ${res.totalCuts} nhát)`,
+    });
+
+    persistCurrentOrder();
+    renderOrder();
+    showToast(
+      includeTiles
+        ? `Đã thêm ${res.tilesNeeded} viên ${params.product.name} + ${formatQty(res.totalCutMeters)} m công cắt vào BÁN HÀNG.`
+        : `Đã thêm ${formatQty(res.totalCutMeters)} m công cắt (${formatVND(res.cutSellTotal)} đ) vào BÁN HÀNG.`
+    );
   }
 
   // === RENDER ORDER TAB ===
@@ -1326,6 +1581,100 @@
       });
     });
     $('btnQuickAdd').addEventListener('click', handleQuickAdd);
+
+    // Tile cutting calculator controls
+    $('btnToggleCutPanel').addEventListener('click', () => {
+      const body = $('cutPanelBody');
+      const isHidden = body.style.display === 'none';
+      body.style.display = isHidden ? '' : 'none';
+      $('btnToggleCutPanel').textContent = isHidden ? 'Thu gọn ▲' : 'Mở rộng ▼';
+    });
+
+    $('btnToggleCutRates').addEventListener('click', () => {
+      const drawer = $('cutRatesDrawer');
+      const open = drawer.style.display === 'none';
+      drawer.style.display = open ? '' : 'none';
+      if (open) renderCuttingRatesTable();
+    });
+
+    $('btnResetCutRates').addEventListener('click', () => {
+      cuttingRates = deepClone(DEFAULT_CUTTING_RATES);
+      persistCuttingRates();
+      renderCuttingRatesTable();
+      syncCutProductDefaults();
+      showToast('Đã khôi phục bảng giá công cắt mặc định.');
+    });
+
+    $('cutRatesTableBody').addEventListener('change', (e) => {
+      const rid = e.target.dataset.cutRateId;
+      const field = e.target.dataset.cutRateField;
+      if (!rid || !field) return;
+      const row = cuttingRates.find((r) => r.id === rid);
+      if (!row) return;
+      row[field] = Math.max(0, Math.round(Number(e.target.value) || 0));
+      persistCuttingRates();
+      syncCutProductDefaults();
+      showToast(`Đã cập nhật giá công cắt cho ${row.label}.`);
+    });
+
+    $('btnSaveSizeRate').addEventListener('click', () => {
+      const product = catalog.find((p) => p.id === $('cutProduct').value);
+      if (!product) return;
+      const dims = parseTileDimensionsCm(product);
+      const sellRate = Math.max(0, Math.round(Number($('cutSellRate').value) || 0));
+      const costRate = Math.max(0, Math.round(Number($('cutCostRate').value) || 0));
+      let existing = cuttingRates.find((r) => r.sizeKey === dims.sizeKey);
+      if (existing) {
+        existing.sellRate = sellRate;
+        existing.costRate = costRate;
+      } else {
+        cuttingRates.push({
+          id: 'size-' + dims.sizeKey,
+          label: `Gạch ${dims.sizeKey}`,
+          sizeKey: dims.sizeKey,
+          widthCm: dims.sideA,
+          lengthCm: dims.sideB,
+          sellRate,
+          costRate,
+        });
+      }
+      persistCuttingRates();
+      renderCuttingRatesTable();
+      showToast(`Đã lưu đơn giá công cắt ${formatVND(sellRate)} đ/m cho cỡ ${dims.sizeKey}.`);
+    });
+
+    ['cutOrientation', 'cutMode'].forEach((id) => {
+      $(id).addEventListener('change', renderCuttingCalculation);
+    });
+    ['cutLengthM', 'cutStripHeightCm', 'cutWasteTiles', 'cutSellRate', 'cutCostRate'].forEach((id) => {
+      $(id).addEventListener('input', () => {
+        if (id === 'cutStripHeightCm') {
+          const val = String($('cutStripHeightCm').value);
+          $('cutHeightPresets').querySelectorAll('.chip-btn').forEach((btn) => {
+            btn.classList.toggle('active', btn.dataset.height === val);
+          });
+        }
+        renderCuttingCalculation();
+      });
+    });
+
+    $('cutHeightPresets').addEventListener('click', (e) => {
+      const btn = e.target.closest('.chip-btn');
+      if (!btn) return;
+      $('cutStripHeightCm').value = btn.dataset.height;
+      $('cutHeightPresets').querySelectorAll('.chip-btn').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderCuttingCalculation();
+    });
+
+    $('cutResultArea').addEventListener('click', (e) => {
+      if (e.target.closest('#btnAddCutBoth')) {
+        addCuttingToOrder(true);
+      } else if (e.target.closest('#btnAddCutLaborOnly')) {
+        addCuttingToOrder(false);
+      }
+    });
 
     // Order table inline edits & actions (event delegation)
     $('orderTableBody').addEventListener('input', (e) => {
