@@ -693,11 +693,241 @@
     return n.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
   }
 
+  /**
+   * Bảng đơn giá công cắt mặc định theo kích thước gạch (VNĐ / mét tới cắt).
+   * Người dùng có thể điều chỉnh từng kích thước ngay trên web và tự lưu localStorage.
+   */
+  const DEFAULT_CUTTING_RATES = [
+    { id: 'size-30x30', label: 'Gạch 30x30', sizeKey: '30x30', widthCm: 30, lengthCm: 30, sellRate: 8000, costRate: 8000 },
+    { id: 'size-40x40', label: 'Gạch 40x40', sizeKey: '40x40', widthCm: 40, lengthCm: 40, sellRate: 8000, costRate: 8000 },
+    { id: 'size-30x60', label: 'Gạch 30x60', sizeKey: '30x60', widthCm: 30, lengthCm: 60, sellRate: 8000, costRate: 8000 },
+    { id: 'size-40x60', label: 'Gạch 40x60', sizeKey: '40x60', widthCm: 40, lengthCm: 60, sellRate: 8000, costRate: 8000 },
+    { id: 'size-50x50', label: 'Gạch 50x50', sizeKey: '50x50', widthCm: 50, lengthCm: 50, sellRate: 8000, costRate: 8000 },
+    { id: 'size-60x60', label: 'Gạch 60x60', sizeKey: '60x60', widthCm: 60, lengthCm: 60, sellRate: 10000, costRate: 10000 },
+    { id: 'size-40x80', label: 'Gạch 40x80', sizeKey: '40x80', widthCm: 40, lengthCm: 80, sellRate: 10000, costRate: 10000 },
+    { id: 'size-80x80', label: 'Gạch 80x80', sizeKey: '80x80', widthCm: 80, lengthCm: 80, sellRate: 10000, costRate: 10000 },
+    { id: 'size-60x120', label: 'Gạch 60x120', sizeKey: '60x120', widthCm: 60, lengthCm: 120, sellRate: 15000, costRate: 15000 },
+    { id: 'size-100x100', label: 'Gạch 1x1m (100x100)', sizeKey: '100x100', widthCm: 100, lengthCm: 100, sellRate: 15000, costRate: 15000 },
+    { id: 'size-15x90', label: 'Gạch 15x90 / 15x80', sizeKey: '15x90', widthCm: 15, lengthCm: 90, sellRate: 10000, costRate: 10000 },
+    { id: 'size-other', label: 'Kích thước khác', sizeKey: 'other', widthCm: 60, lengthCm: 60, sellRate: 10000, costRate: 10000 },
+  ];
+
+  /**
+   * Trích xuất kích thước (rộng x dài theo cm) từ tên sản phẩm hoặc diện tích m2/viên.
+   */
+  function parseTileDimensionsCm(product) {
+    if (!product) return { sideA: 80, sideB: 80, sizeKey: '80x80' };
+    if (product.widthCm && product.lengthCm) {
+      const a = Math.min(product.widthCm, product.lengthCm);
+      const b = Math.max(product.widthCm, product.lengthCm);
+      return { sideA: a, sideB: b, sizeKey: `${a}x${b}` };
+    }
+    const name = String(product.name || '').toLowerCase();
+    if (/1\s*[x×]\s*1\s*m/.test(name)) {
+      return { sideA: 100, sideB: 100, sizeKey: '100x100' };
+    }
+    const m = name.match(/(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)/);
+    if (m) {
+      const n1 = Number(m[1]);
+      const n2 = Number(m[2]);
+      if (n1 > 0 && n2 > 0) {
+        const a = Math.min(n1, n2);
+        const b = Math.max(n1, n2);
+        return { sideA: a, sideB: b, sizeKey: `${a}x${b}` };
+      }
+    }
+    if (product.m2PerTile > 0) {
+      const side = Math.round(Math.sqrt(product.m2PerTile) * 100);
+      return { sideA: side, sideB: side, sizeKey: `${side}x${side}` };
+    }
+    return { sideA: 80, sideB: 80, sizeKey: '80x80' };
+  }
+
+  function findCuttingRateForSize(sizeKey, ratesList) {
+    const list = Array.isArray(ratesList) && ratesList.length ? ratesList : DEFAULT_CUTTING_RATES;
+    const exact = list.find((r) => r.sizeKey === sizeKey);
+    if (exact) return exact;
+    if (sizeKey === '15x80') {
+      const found15 = list.find((r) => r.sizeKey === '15x90');
+      if (found15) return found15;
+    }
+    return list.find((r) => r.sizeKey === 'other') || { sizeKey: 'other', label: 'Kích thước khác', sellRate: 10000, costRate: 10000 };
+  }
+
+  /**
+   * Tính toán số viên gạch cần cắt và tiền công cắt (cắt len chân tường / xẻ thanh).
+   *
+   * Công thức chuẩn:
+   *  - Chiều dài 1 thanh (m)      = tileLengthCm / 100
+   *  - Số thanh cần               = CEIL(requiredLengthM / stripLengthM)
+   *  - Số thanh cắt được / 1 viên = FLOOR(tileWidthCm / stripHeightCm)
+   *  - Phần dư (cm)               = tileWidthCm - stripsPerTile * stripHeightCm
+   *  - Số nhát cắt / 1 viên       = phần dư > 0 ? stripsPerTile : (stripsPerTile - 1)
+   *  - Số viên gạch cần cắt       = CEIL(stripsNeeded / stripsPerTile) + wasteTiles
+   *  - Tổng mét tới cắt:
+   *      + Chế độ cắt trọn viên ('full_tile'):
+   *          tilesNeeded * cutsPerFullTile * stripLengthM
+   *      + Chế độ xẻ đúng số thanh viên cuối ('exact_strips'):
+   *          (fullTiles * cutsPerFullTile + lastTileCuts + wasteTiles * cutsPerFullTile) * stripLengthM
+   *  - Tiền công cắt              = totalCutMeters * cutSellRate
+   */
+  function calculateTileCutting(params) {
+    const tileLengthCm = Math.max(1, Number(params.tileLengthCm) || 80);
+    const tileWidthCm = Math.max(1, Number(params.tileWidthCm) || 80);
+    const stripHeightCm = Math.max(1, Number(params.stripHeightCm) || 12);
+    const requiredLengthM = Math.max(0, Number(params.requiredLengthM) || 0);
+    const wasteTiles = Math.max(0, Math.floor(Number(params.wasteTiles) || 0));
+    const cutMode = params.cutMode === 'exact_strips' ? 'exact_strips' : 'full_tile';
+    const cutSellRate = Math.max(0, Number(params.cutSellRate) || 0);
+    const cutCostRate = Math.max(0, Number(params.cutCostRate) || 0);
+    const product = params.product || null;
+
+    const stripLengthM = roundDecimals(tileLengthCm / 100, 4);
+    const stripsPerTile = Math.floor(tileWidthCm / stripHeightCm + 1e-9);
+
+    if (stripsPerTile <= 0 || requiredLengthM <= 0) {
+      return {
+        valid: false,
+        error: stripsPerTile <= 0 ? 'Chiều cao thanh len lớn hơn cạnh gạch đem cắt.' : '',
+        stripLengthM,
+        stripsPerTile: Math.max(0, stripsPerTile),
+        remainderCm: tileWidthCm,
+        cutsPerFullTile: 0,
+        stripsNeeded: 0,
+        baseTilesNeeded: 0,
+        wasteTiles,
+        tilesNeeded: 0,
+        fullTilesCount: 0,
+        lastTileStrips: 0,
+        spareStrips: 0,
+        totalCutsFull: 0,
+        totalCutMetersFull: 0,
+        cutSellTotalFull: 0,
+        totalCutsExact: 0,
+        totalCutMetersExact: 0,
+        cutSellTotalExact: 0,
+        totalCuts: 0,
+        totalCutMeters: 0,
+        cutSellTotal: 0,
+        cutCostTotal: 0,
+        cutProfit: 0,
+        tileAreaM2: 0,
+        tileBoxes: 0,
+        tileLoose: 0,
+        tilePackingText: '0 viên',
+        tileSellTotal: 0,
+        tileCostTotal: 0,
+        tileProfit: 0,
+        combinedSellTotal: 0,
+        combinedCostTotal: 0,
+        combinedProfit: 0,
+      };
+    }
+
+    const remainderCm = roundDecimals(tileWidthCm - stripsPerTile * stripHeightCm, 2);
+    const cutsPerFullTile = remainderCm > 0 ? stripsPerTile : Math.max(0, stripsPerTile - 1);
+
+    const stripsNeeded = Math.ceil(requiredLengthM / stripLengthM - 1e-9);
+    const baseTilesNeeded = Math.ceil(stripsNeeded / stripsPerTile);
+    const tilesNeeded = baseTilesNeeded + wasteTiles;
+
+    const fullTilesCount = Math.floor(stripsNeeded / stripsPerTile);
+    const lastTileStrips = stripsNeeded % stripsPerTile;
+    const spareStrips = lastTileStrips > 0 ? stripsPerTile - lastTileStrips : 0;
+
+    // Phương án 1: Cắt trọn viên (kể cả viên cuối cắt đủ số nhát như các viên khác)
+    const totalCutsFull = tilesNeeded * cutsPerFullTile;
+    const totalCutMetersFull = roundDecimals(totalCutsFull * stripLengthM, 4);
+    const cutSellTotalFull = Math.round(totalCutMetersFull * cutSellRate);
+
+    // Phương án 2: Viên cuối chỉ xẻ đúng số thanh cần lấy (bỏ qua nhát cắt phần thanh dư)
+    const lastTileCutsExact = lastTileStrips > 0 ? lastTileStrips : 0;
+    const totalCutsExact = (fullTilesCount + wasteTiles) * cutsPerFullTile + lastTileCutsExact;
+    const totalCutMetersExact = roundDecimals(totalCutsExact * stripLengthM, 4);
+    const cutSellTotalExact = Math.round(totalCutMetersExact * cutSellRate);
+
+    const totalCuts = cutMode === 'exact_strips' ? totalCutsExact : totalCutsFull;
+    const totalCutMeters = cutMode === 'exact_strips' ? totalCutMetersExact : totalCutMetersFull;
+    const cutSellTotal = Math.round(totalCutMeters * cutSellRate);
+    const cutCostTotal = cutCostRate > 0 ? Math.round(totalCutMeters * cutCostRate) : 0;
+    const cutProfit = cutCostRate > 0 ? cutSellTotal - cutCostTotal : 0;
+
+    // Quy đổi phần gạch cần lấy để cắt
+    const m2PerTile = product && product.m2PerTile > 0
+      ? Number(product.m2PerTile)
+      : roundDecimals((tileLengthCm * tileWidthCm) / 10000, 4);
+    const tilesPerBox = product && product.tilesPerBox > 0 ? Math.round(Number(product.tilesPerBox)) : 1;
+    const tileAreaM2 = roundDecimals(tilesNeeded * m2PerTile, 4);
+    const tileBoxes = product && product.tilesPerBox > 0 ? Math.floor(tilesNeeded / tilesPerBox) : 0;
+    const tileLoose = product && product.tilesPerBox > 0 ? tilesNeeded % tilesPerBox : tilesNeeded;
+
+    let tilePackingText = `${tilesNeeded} viên`;
+    if (product && product.tilesPerBox > 0) {
+      if (tileBoxes > 0 && tileLoose > 0) tilePackingText = `${tileBoxes} thùng + ${tileLoose} viên`;
+      else if (tileBoxes > 0) tilePackingText = `${tileBoxes} thùng`;
+      else tilePackingText = `${tileLoose} viên`;
+    }
+
+    const tileSellPrice = product ? Number(product.sellPrice) || 0 : 0;
+    const tileCostPrice = product ? Number(product.costPrice) || 0 : 0;
+    const tileSellTotal = Math.round(tileAreaM2 * tileSellPrice);
+    const tileCostTotal = tileCostPrice > 0 ? Math.round(tileAreaM2 * tileCostPrice) : 0;
+    const tileProfit = tileCostPrice > 0 ? tileSellTotal - tileCostTotal : 0;
+
+    return {
+      valid: true,
+      error: '',
+      tileLengthCm,
+      tileWidthCm,
+      stripHeightCm,
+      requiredLengthM,
+      stripLengthM,
+      stripsPerTile,
+      remainderCm,
+      cutsPerFullTile,
+      stripsNeeded,
+      baseTilesNeeded,
+      wasteTiles,
+      tilesNeeded,
+      fullTilesCount,
+      lastTileStrips,
+      spareStrips,
+      cutMode,
+      cutSellRate,
+      cutCostRate,
+      totalCutsFull,
+      totalCutMetersFull,
+      cutSellTotalFull,
+      totalCutsExact,
+      totalCutMetersExact,
+      cutSellTotalExact,
+      totalCuts,
+      totalCutMeters,
+      cutSellTotal,
+      cutCostTotal,
+      cutProfit,
+      tileAreaM2,
+      tileBoxes,
+      tileLoose,
+      tilePackingText,
+      tileSellTotal,
+      tileCostTotal,
+      tileProfit,
+      combinedSellTotal: tileSellTotal + cutSellTotal,
+      combinedCostTotal: tileCostTotal + cutCostTotal,
+      combinedProfit: tileProfit + cutProfit,
+    };
+  }
+
   global.TileAppData = {
     GROUPS,
     DEFAULT_CATALOG,
+    DEFAULT_CUTTING_RATES,
     SAMPLE_ORDER_VINH_HIEN,
     SAMPLE_ORDER_TRANG_TINH_1,
+    parseTileDimensionsCm,
+    findCuttingRateForSize,
+    calculateTileCutting,
     calculateLine,
     calculateOrderSummary,
     roundDecimals,
