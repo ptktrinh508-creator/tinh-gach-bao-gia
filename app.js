@@ -637,6 +637,7 @@
       stripHeightCm: Number($('cutStripHeightCm').value) || 12,
       requiredLengthM: Number($('cutLengthM').value) || 0,
       wasteTiles: Math.floor(Number($('cutWasteTiles').value) || 0),
+      cutStyle: $('cutStyle').value || 'exact_size',
       cutMode: $('cutMode').value || 'full_tile',
       cutSellRate: Number($('cutSellRate').value) || 0,
       cutCostRate: Number($('cutCostRate').value) || 0,
@@ -682,34 +683,64 @@
       return;
     }
 
-    const remainderDesc =
-      res.remainderCm > 0
-        ? `dư ${formatQty(res.remainderCm)} cm nên cần <strong>${res.cutsPerFullTile} nhát cắt/viên</strong>`
-        : `chia vừa khít nên chỉ cần <strong>${res.cutsPerFullTile} nhát cắt/viên</strong>`;
+    const styleLabel = res.cutStyle === 'even_split' ? 'Chia đều' : 'Đúng kích thước';
+    const remainderDesc = res.isExactDivisible
+      ? `chia khít, dư 0 cm → chỉ cần <strong>${res.cutsPerFullTile} nhát cắt/viên</strong>`
+      : res.cutStyle === 'even_split'
+      ? `chia đều thành <strong>${formatQty(res.actualStripHeightCm)} cm/thanh</strong>, không dư biên → chỉ cần <strong>${res.cutsPerFullTile} nhát cắt/viên</strong>`
+      : `dư biên ${formatQty(res.remainderCm)} cm → cần <strong>${res.cutsPerFullTile} nhát cắt/viên</strong>`;
 
-    const lastTileDetail =
-      res.lastTileStrips > 0
-        ? ` (${res.fullTilesCount} viên đầu được ${res.fullTilesCount * res.stripsPerTile} thanh, viên cuối lấy ${res.lastTileStrips} thanh, còn dư ${res.spareStrips} thanh)`
-        : ' (vừa tròn số viên)';
+    const spareText =
+      res.spareStrips > 0
+        ? ` (thu được ${res.totalStripsProduced} thanh, dư ${res.spareStrips} thanh dự phòng)`
+        : ' (vừa tròn số thanh)';
 
     const wasteDetail = res.wasteTiles > 0 ? ` + ${res.wasteTiles} viên hao hụt` : '';
 
     const altNoteHtml =
       res.lastTileStrips > 0 && res.totalCutMetersFull !== res.totalCutMetersExact
         ? `<div class="cut-note">
-             💡 <strong>So sánh viên cuối:</strong>
-             Cắt trọn viên (${res.tilesNeeded} viên × ${res.cutsPerFullTile} nhát) = <strong>${formatQty(res.totalCutMetersFull)} m</strong> (${formatVND(res.cutSellTotalFull)} đ) ·
-             Chỉ xẻ đúng ${res.lastTileStrips} nhát lấy ${res.lastTileStrips} thanh cuối = <strong>${formatQty(res.totalCutMetersExact)} m</strong> (${formatVND(res.cutSellTotalExact)} đ).
+             💡 <strong>Viên cuối (${escapeHtml(styleLabel)}):</strong>
+             Cắt trọn viên = <strong>${formatQty(res.totalCutMetersFull)} m</strong> (${formatVND(res.cutSellTotalFull)} đ) ·
+             Chỉ xẻ đúng ${res.lastTileStrips} thanh cuối = <strong>${formatQty(res.totalCutMetersExact)} m</strong> (${formatVND(res.cutSellTotalExact)} đ).
            </div>`
         : '';
 
+    const cmp = res.comparison;
+    const cmpStatusHtml = res.isExactDivisible
+      ? `<span class="preview-pill pill-blue">Chia khít (MOD(${res.tileWidthCm}, ${formatQty(res.stripHeightCm)}) = 0) — 2 kiểu cắt cho cùng kết quả</span>`
+      : cmp.savedMoney > 0
+      ? `<span class="preview-pill pill-green">Chia đều tiết kiệm ${formatQty(cmp.savedMeters)} m (${formatVND(cmp.savedMoney)} đ công cắt)</span>`
+      : '';
+
+    const compareRowsHtml = [cmp.exactSize, cmp.evenSplit]
+      .map((opt) => {
+        const isActive = opt.styleKey === res.cutStyle;
+        return `
+          <tr class="${isActive ? 'cut-style-active' : ''}" data-select-cut-style="${opt.styleKey}">
+            <td>
+              <span class="cut-style-radio">
+                <span class="cut-style-dot"></span>
+                <span>${escapeHtml(opt.label)}</span>
+              </span>
+            </td>
+            <td><strong class="mono">${formatQty(opt.actualStripHeightCm)} cm</strong> <span style="color:var(--text-muted);font-size:12px;">(${escapeHtml(opt.heightNote)})</span></td>
+            <td class="num mono"><strong>${opt.cutsPerFullTile}</strong></td>
+            <td class="num mono">${opt.totalCuts}</td>
+            <td class="num mono"><strong>${formatQty(opt.totalCutMeters)} m</strong></td>
+            <td class="num mono"><strong style="color:var(--primary);">${formatVND(opt.cutSellTotal)} đ</strong></td>
+          </tr>
+        `;
+      })
+      .join('');
+
     area.innerHTML = `
       <div class="cut-steps-box">
-        <div class="cut-steps-title">📐 Cách tính cụ thể (${escapeHtml(prodName)} → thanh len cao ${formatQty(res.stripHeightCm)} cm, dài ${formatQty(res.stripLengthM)} m):</div>
+        <div class="cut-steps-title">📐 Cách tính cụ thể (${escapeHtml(prodName)} · Kiểu: ${escapeHtml(styleLabel)} · Bản thực tế ${formatQty(res.actualStripHeightCm)} cm):</div>
         <ul class="cut-steps-list">
-          <li><strong>Số thanh cần:</strong> <span class="mono">${formatQty(res.requiredLengthM)} m ÷ ${formatQty(res.stripLengthM)} m/thanh = <strong>${res.stripsNeeded} thanh</strong></span></li>
-          <li><strong>Số thanh cắt được từ 1 viên:</strong> <span class="mono">⌊${res.tileWidthCm} ÷ ${formatQty(res.stripHeightCm)}⌋ = <strong>${res.stripsPerTile} thanh</strong></span> (${remainderDesc})</li>
-          <li><strong>Số viên gạch cần cắt:</strong> <span class="mono">⌈${res.stripsNeeded} ÷ ${res.stripsPerTile}⌉${wasteDetail} = <strong>${res.tilesNeeded} viên</strong></span>${lastTileDetail}</li>
+          <li><strong>Số thanh cần:</strong> <span class="mono">⌈${formatQty(res.requiredLengthM)} ÷ ${formatQty(res.stripLengthM)}⌉ = <strong>${res.stripsNeeded} thanh</strong></span></li>
+          <li><strong>Số thanh / viên:</strong> <span class="mono">⌊${res.tileWidthCm} ÷ ${formatQty(res.stripHeightCm)}⌋ = <strong>${res.stripsPerTile} thanh</strong></span> (${remainderDesc})</li>
+          <li><strong>Số viên cần cắt:</strong> <span class="mono">⌈${res.stripsNeeded} ÷ ${res.stripsPerTile}⌉${wasteDetail} = <strong>${res.tilesNeeded} viên</strong></span>${spareText}</li>
           <li><strong>Tổng mét tới cắt:</strong> <span class="mono">${res.totalCuts} nhát × ${formatQty(res.stripLengthM)} m = <strong>${formatQty(res.totalCutMeters)} m</strong></span></li>
           <li><strong>Thành tiền công cắt:</strong> <span class="mono">${formatQty(res.totalCutMeters)} m × ${formatVND(res.cutSellRate)} đ = <strong>${formatVND(res.cutSellTotal)} đ</strong></span></li>
         </ul>
@@ -724,7 +755,7 @@
             <div class="cut-metric-sub">${escapeHtml(res.tilePackingText)} · ${formatQty(res.tileAreaM2)} m²</div>
           </div>
           <div>
-            <div class="cut-metric-label">Tiền công cắt</div>
+            <div class="cut-metric-label">Tiền công cắt (${escapeHtml(styleLabel)})</div>
             <div class="cut-metric-val mono" style="color:#fde68a;">${formatVND(res.cutSellTotal)} đ</div>
             <div class="cut-metric-sub">${formatQty(res.totalCutMeters)} m × ${formatVND(res.cutSellRate)} đ/m</div>
           </div>
@@ -749,6 +780,28 @@
           </button>
         </div>
       </div>
+
+      <div class="cut-compare-wrap">
+        <div class="cut-compare-head">
+          <strong>⚖️ So sánh 2 kiểu cắt (bấm trực tiếp vào dòng để chọn):</strong>
+          ${cmpStatusHtml}
+        </div>
+        <div class="table-wrap">
+          <table class="cut-compare-table">
+            <thead>
+              <tr>
+                <th>Kiểu cắt</th>
+                <th>Kích thước thực tế</th>
+                <th class="num">Nhát/viên</th>
+                <th class="num">Tổng số nhát</th>
+                <th class="num">Tổng mét tới</th>
+                <th class="num">Thành tiền (VNĐ)</th>
+              </tr>
+            </thead>
+            <tbody>${compareRowsHtml}</tbody>
+          </table>
+        </div>
+      </div>
     `;
   }
 
@@ -761,6 +814,10 @@
     }
 
     const dims = parseTileDimensionsCm(params.product);
+    const styleNote = res.cutStyle === 'even_split'
+      ? `Chia đều ${formatQty(res.actualStripHeightCm)}cm`
+      : `Đúng ${formatQty(res.actualStripHeightCm)}cm`;
+
     if (includeTiles) {
       currentOrder.items.push({
         uid: makeUid(),
@@ -769,7 +826,7 @@
         tiles: res.tilesNeeded,
         sellPrice: params.product.sellPrice || 0,
         costPrice: params.product.costPrice || 0,
-        note: `Gạch cắt len ${formatQty(res.stripHeightCm)}cm (${formatQty(res.requiredLengthM)}m dài · ${res.tilesNeeded} viên)`,
+        note: `Gạch cắt len (${styleNote} · ${formatQty(res.requiredLengthM)}m dài · ${res.tilesNeeded} viên)`,
       });
     }
 
@@ -799,7 +856,7 @@
       quantity: res.totalCutMeters,
       sellPrice: res.cutSellRate,
       costPrice: res.cutCostRate,
-      note: `Cắt ${dims.sizeKey} → len ${formatQty(res.stripHeightCm)}cm (${res.tilesNeeded} viên · ${res.totalCuts} nhát)`,
+      note: `Cắt ${dims.sizeKey} (${styleNote} · ${res.tilesNeeded} viên × ${res.cutsPerFullTile} nhát)`,
     });
 
     persistCurrentOrder();
@@ -1643,7 +1700,7 @@
       showToast(`Đã lưu đơn giá công cắt ${formatVND(sellRate)} đ/m cho cỡ ${dims.sizeKey}.`);
     });
 
-    ['cutOrientation', 'cutMode'].forEach((id) => {
+    ['cutOrientation', 'cutStyle', 'cutMode'].forEach((id) => {
       $(id).addEventListener('change', renderCuttingCalculation);
     });
     ['cutLengthM', 'cutStripHeightCm', 'cutWasteTiles', 'cutSellRate', 'cutCostRate'].forEach((id) => {
@@ -1669,6 +1726,12 @@
     });
 
     $('cutResultArea').addEventListener('click', (e) => {
+      const styleRow = e.target.closest('tr[data-select-cut-style]');
+      if (styleRow) {
+        $('cutStyle').value = styleRow.dataset.selectCutStyle;
+        renderCuttingCalculation();
+        return;
+      }
       if (e.target.closest('#btnAddCutBoth')) {
         addCuttingToOrder(true);
       } else if (e.target.closest('#btnAddCutLaborOnly')) {
