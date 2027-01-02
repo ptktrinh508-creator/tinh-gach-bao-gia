@@ -261,15 +261,25 @@
             </div>
 
             <div class="field">
-              <label for="cutStripHeightCm">Chiều cao thanh len (cm)</label>
-              <div style="display:flex;gap:6px;align-items:center;">
-                <input id="cutStripHeightCm" class="input mono" type="number" min="1" step="any" value="12" style="width:82px;" />
+              <label for="cutStripHeightCm">Bản len B (cm)</label>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <input id="cutStripHeightCm" class="input mono" type="number" min="1" step="any" value="12" style="width:74px;" />
                 <div class="chip-row" id="cutHeightPresets">
                   <button class="chip-btn" type="button" data-height="10">10</button>
                   <button class="chip-btn active" type="button" data-height="12">12</button>
+                  <button class="chip-btn" type="button" data-height="13">13</button>
                   <button class="chip-btn" type="button" data-height="15">15</button>
+                  <button class="chip-btn" type="button" data-height="16">16</button>
                 </div>
               </div>
+            </div>
+
+            <div class="field">
+              <label for="cutStyle">Kiểu cắt</label>
+              <select id="cutStyle" class="select">
+                <option value="exact_size">Đúng kích thước (giữ đúng bản len)</option>
+                <option value="even_split">Chia đều (chia hết cạnh, không dư biên)</option>
+              </select>
             </div>
 
             <div class="field">
@@ -293,7 +303,7 @@
             <div class="field">
               <label for="cutMode">Cách tính viên cuối</label>
               <select id="cutMode" class="select">
-                <option value="full_tile">Cắt trọn viên cuối (đủ nhát)</option>
+                <option value="full_tile">Cắt trọn viên (đủ nhát)</option>
                 <option value="exact_strips">Chỉ xẻ đúng số thanh cần</option>
               </select>
             </div>
