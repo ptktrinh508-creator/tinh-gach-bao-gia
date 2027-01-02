@@ -763,6 +763,101 @@ body.customer-mode .kpi-grid {
   flex-wrap: wrap;
 }
 
+.cut-compare-wrap {
+  grid-column: 1 / -1;
+  background: #ffffff;
+  border: 1px solid #dbe5f0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.cut-compare-head {
+  padding: 9px 13px;
+  background: #f1f5f9;
+  border-bottom: 1px solid #dbe5f0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--primary);
+}
+
+.cut-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.cut-compare-table th {
+  text-align: left;
+  padding: 8px 11px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: #fafbfc;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.cut-compare-table th.num,
+.cut-compare-table td.num {
+  text-align: right;
+}
+
+.cut-compare-table td {
+  padding: 9px 11px;
+  border-bottom: 1px solid #f0eee9;
+}
+
+.cut-compare-table tbody tr {
+  cursor: pointer;
+  transition: background 0.12s;
+}
+
+.cut-compare-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.cut-compare-table tbody tr:hover {
+  background: #f7f9fc;
+}
+
+.cut-compare-table tbody tr.cut-style-active {
+  background: #ebf3fc;
+}
+
+.cut-style-radio {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.cut-style-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  display: inline-block;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.cut-style-active .cut-style-dot {
+  border-color: var(--accent);
+}
+
+.cut-style-active .cut-style-dot::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 @media (max-width: 1080px) {
   .cut-form-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
