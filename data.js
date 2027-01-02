@@ -757,19 +757,20 @@
   /**
    * Tính toán số viên gạch cần cắt và tiền công cắt (cắt len chân tường / xẻ thanh).
    *
-   * Công thức chuẩn:
-   *  - Chiều dài 1 thanh (m)      = tileLengthCm / 100
-   *  - Số thanh cần               = CEIL(requiredLengthM / stripLengthM)
-   *  - Số thanh cắt được / 1 viên = FLOOR(tileWidthCm / stripHeightCm)
-   *  - Phần dư (cm)               = tileWidthCm - stripsPerTile * stripHeightCm
-   *  - Số nhát cắt / 1 viên       = phần dư > 0 ? stripsPerTile : (stripsPerTile - 1)
-   *  - Số viên gạch cần cắt       = CEIL(stripsNeeded / stripsPerTile) + wasteTiles
-   *  - Tổng mét tới cắt:
-   *      + Chế độ cắt trọn viên ('full_tile'):
-   *          tilesNeeded * cutsPerFullTile * stripLengthM
-   *      + Chế độ xẻ đúng số thanh viên cuối ('exact_strips'):
-   *          (fullTiles * cutsPerFullTile + lastTileCuts + wasteTiles * cutsPerFullTile) * stripLengthM
-   *  - Tiền công cắt              = totalCutMeters * cutSellRate
+   * Công thức chuẩn (khớp 100% bảng Excel):
+   *  - Chiều dài 1 thanh L (m)    = tileLengthCm / 100
+   *  - Số thanh cần (G)           = IF(A=0, 0, ROUNDUP(A / C, 0))
+   *  - Số thanh / 1 viên (H)      = INT(W / B)
+   *  - Phần dư biên (cm)          = W - H * B   (tức MOD(W, B))
+   *  - Số viên cần cắt (I)        = IF(G=0, 0, ROUNDUP(G / H, 0)) + wasteTiles
+   *  - Kiểu cắt (F):
+   *      + 'exact_size' ("Đúng kích thước"): giữ đúng bản len B (cm);
+   *        nếu dư biên > 0 thì cần H nhát/viên, nếu chia khít (dư = 0) thì H - 1 nhát/viên.
+   *      + 'even_split' ("Chia đều"): chia đều cạnh W thành H thanh (mỗi thanh = W / H cm),
+   *        không dư biên nên luôn chỉ cần H - 1 nhát/viên.
+   *  - Số nhát / 1 viên (J)       = IF(OR(MOD(W, B) = 0, F = "Chia đều"), H - 1, H)
+   *  - Tổng mét tới cắt (K)       = I * J * L  (khi cắt trọn viên)
+   *  - Thành tiền công cắt (L)    = K * E
    */
   function calculateTileCutting(params) {
     const tileLengthCm = Math.max(1, Number(params.tileLengthCm) || 80);
@@ -777,6 +778,7 @@
     const stripHeightCm = Math.max(1, Number(params.stripHeightCm) || 12);
     const requiredLengthM = Math.max(0, Number(params.requiredLengthM) || 0);
     const wasteTiles = Math.max(0, Math.floor(Number(params.wasteTiles) || 0));
+    const cutStyle = params.cutStyle === 'even_split' ? 'even_split' : 'exact_size';
     const cutMode = params.cutMode === 'exact_strips' ? 'exact_strips' : 'full_tile';
     const cutSellRate = Math.max(0, Number(params.cutSellRate) || 0);
     const cutCostRate = Math.max(0, Number(params.cutCostRate) || 0);
@@ -792,6 +794,9 @@
         stripLengthM,
         stripsPerTile: Math.max(0, stripsPerTile),
         remainderCm: tileWidthCm,
+        isExactDivisible: false,
+        cutStyle,
+        actualStripHeightCm: stripHeightCm,
         cutsPerFullTile: 0,
         stripsNeeded: 0,
         baseTilesNeeded: 0,
@@ -800,6 +805,7 @@
         fullTilesCount: 0,
         lastTileStrips: 0,
         spareStrips: 0,
+        totalStripsProduced: 0,
         totalCutsFull: 0,
         totalCutMetersFull: 0,
         cutSellTotalFull: 0,
@@ -811,6 +817,7 @@
         cutSellTotal: 0,
         cutCostTotal: 0,
         cutProfit: 0,
+        comparison: null,
         tileAreaM2: 0,
         tileBoxes: 0,
         tileLoose: 0,
@@ -825,7 +832,7 @@
     }
 
     const remainderCm = roundDecimals(tileWidthCm - stripsPerTile * stripHeightCm, 2);
-    const cutsPerFullTile = remainderCm > 0 ? stripsPerTile : Math.max(0, stripsPerTile - 1);
+    const isExactDivisible = remainderCm === 0;
 
     const stripsNeeded = Math.ceil(requiredLengthM / stripLengthM - 1e-9);
     const baseTilesNeeded = Math.ceil(stripsNeeded / stripsPerTile);
@@ -833,24 +840,65 @@
 
     const fullTilesCount = Math.floor(stripsNeeded / stripsPerTile);
     const lastTileStrips = stripsNeeded % stripsPerTile;
-    const spareStrips = lastTileStrips > 0 ? stripsPerTile - lastTileStrips : 0;
+    const totalStripsProduced = tilesNeeded * stripsPerTile;
+    const spareStrips = totalStripsProduced - stripsNeeded;
 
-    // Phương án 1: Cắt trọn viên (kể cả viên cuối cắt đủ số nhát như các viên khác)
-    const totalCutsFull = tilesNeeded * cutsPerFullTile;
-    const totalCutMetersFull = roundDecimals(totalCutsFull * stripLengthM, 4);
-    const cutSellTotalFull = Math.round(totalCutMetersFull * cutSellRate);
+    function computeForStyle(styleKey) {
+      const isEven = styleKey === 'even_split';
+      // Công thức Excel: =IF(OR(MOD(B2,D2)=0, F2="Chia đều"), H2-1, H2)
+      const cutsPerTile = (isExactDivisible || isEven)
+        ? Math.max(0, stripsPerTile - 1)
+        : stripsPerTile;
+      const actualHeight = isEven
+        ? roundDecimals(tileWidthCm / stripsPerTile, 2)
+        : roundDecimals(stripHeightCm, 2);
 
-    // Phương án 2: Viên cuối chỉ xẻ đúng số thanh cần lấy (bỏ qua nhát cắt phần thanh dư)
-    const lastTileCutsExact = lastTileStrips > 0 ? lastTileStrips : 0;
-    const totalCutsExact = (fullTilesCount + wasteTiles) * cutsPerFullTile + lastTileCutsExact;
-    const totalCutMetersExact = roundDecimals(totalCutsExact * stripLengthM, 4);
-    const cutSellTotalExact = Math.round(totalCutMetersExact * cutSellRate);
+      const totalCutsFull = tilesNeeded * cutsPerTile;
+      const totalCutMetersFull = roundDecimals(totalCutsFull * stripLengthM, 4);
+      const cutSellTotalFull = Math.round(totalCutMetersFull * cutSellRate);
 
-    const totalCuts = cutMode === 'exact_strips' ? totalCutsExact : totalCutsFull;
-    const totalCutMeters = cutMode === 'exact_strips' ? totalCutMetersExact : totalCutMetersFull;
-    const cutSellTotal = Math.round(totalCutMeters * cutSellRate);
-    const cutCostTotal = cutCostRate > 0 ? Math.round(totalCutMeters * cutCostRate) : 0;
-    const cutProfit = cutCostRate > 0 ? cutSellTotal - cutCostTotal : 0;
+      const lastTileCutsExact = lastTileStrips > 0 ? Math.min(lastTileStrips, cutsPerTile) : 0;
+      const totalCutsExact = (fullTilesCount + wasteTiles) * cutsPerTile + lastTileCutsExact;
+      const totalCutMetersExact = roundDecimals(totalCutsExact * stripLengthM, 4);
+      const cutSellTotalExact = Math.round(totalCutMetersExact * cutSellRate);
+
+      const totalCuts = cutMode === 'exact_strips' ? totalCutsExact : totalCutsFull;
+      const totalCutMeters = cutMode === 'exact_strips' ? totalCutMetersExact : totalCutMetersFull;
+      const cutSellTotal = Math.round(totalCutMeters * cutSellRate);
+
+      let heightNote = '';
+      if (isExactDivisible) {
+        heightNote = 'chia khít, không dư biên';
+      } else if (isEven) {
+        heightNote = `chia đều ${tileWidthCm} ÷ ${stripsPerTile}, không dư biên`;
+      } else {
+        heightNote = `dư biên ${remainderCm} cm`;
+      }
+
+      return {
+        styleKey,
+        label: isEven ? 'Chia đều' : 'Đúng kích thước',
+        actualStripHeightCm: actualHeight,
+        heightNote,
+        cutsPerFullTile: cutsPerTile,
+        totalCutsFull,
+        totalCutMetersFull,
+        cutSellTotalFull,
+        totalCutsExact,
+        totalCutMetersExact,
+        cutSellTotalExact,
+        totalCuts,
+        totalCutMeters,
+        cutSellTotal,
+      };
+    }
+
+    const exactSizeRes = computeForStyle('exact_size');
+    const evenSplitRes = computeForStyle('even_split');
+    const active = cutStyle === 'even_split' ? evenSplitRes : exactSizeRes;
+
+    const cutCostTotal = cutCostRate > 0 ? Math.round(active.totalCutMeters * cutCostRate) : 0;
+    const cutProfit = cutCostRate > 0 ? active.cutSellTotal - cutCostTotal : 0;
 
     // Quy đổi phần gạch cần lấy để cắt
     const m2PerTile = product && product.m2PerTile > 0
@@ -884,7 +932,11 @@
       stripLengthM,
       stripsPerTile,
       remainderCm,
-      cutsPerFullTile,
+      isExactDivisible,
+      cutStyle,
+      actualStripHeightCm: active.actualStripHeightCm,
+      heightNote: active.heightNote,
+      cutsPerFullTile: active.cutsPerFullTile,
       stripsNeeded,
       baseTilesNeeded,
       wasteTiles,
@@ -892,20 +944,27 @@
       fullTilesCount,
       lastTileStrips,
       spareStrips,
+      totalStripsProduced,
       cutMode,
       cutSellRate,
       cutCostRate,
-      totalCutsFull,
-      totalCutMetersFull,
-      cutSellTotalFull,
-      totalCutsExact,
-      totalCutMetersExact,
-      cutSellTotalExact,
-      totalCuts,
-      totalCutMeters,
-      cutSellTotal,
+      totalCutsFull: active.totalCutsFull,
+      totalCutMetersFull: active.totalCutMetersFull,
+      cutSellTotalFull: active.cutSellTotalFull,
+      totalCutsExact: active.totalCutsExact,
+      totalCutMetersExact: active.totalCutMetersExact,
+      cutSellTotalExact: active.cutSellTotalExact,
+      totalCuts: active.totalCuts,
+      totalCutMeters: active.totalCutMeters,
+      cutSellTotal: active.cutSellTotal,
       cutCostTotal,
       cutProfit,
+      comparison: {
+        exactSize: exactSizeRes,
+        evenSplit: evenSplitRes,
+        savedMeters: roundDecimals(exactSizeRes.totalCutMeters - evenSplitRes.totalCutMeters, 4),
+        savedMoney: exactSizeRes.cutSellTotal - evenSplitRes.cutSellTotal,
+      },
       tileAreaM2,
       tileBoxes,
       tileLoose,
@@ -913,7 +972,7 @@
       tileSellTotal,
       tileCostTotal,
       tileProfit,
-      combinedSellTotal: tileSellTotal + cutSellTotal,
+      combinedSellTotal: tileSellTotal + active.cutSellTotal,
       combinedCostTotal: tileCostTotal + cutCostTotal,
       combinedProfit: tileProfit + cutProfit,
     };
